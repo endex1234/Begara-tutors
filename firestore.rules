@@ -1,0 +1,407 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'nbrete2013@gmail.com'
+      );
+    }
+
+    function isValidLanguage(lang) {
+      return lang in ['en', 'am', 'om', 'ti'];
+    }
+
+    function isValidGrade(grade) {
+      return grade in [
+        'KG 1', 'KG 2', 'KG 3',
+        'Grade 1', 'Grade 2', 'Grade 3', 'Grade 4',
+        'Grade 5', 'Grade 6', 'Grade 7', 'Grade 8',
+        'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'
+      ];
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() >= 1 && arr.size() <= maxLen && arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 80;
+    }
+
+    // Validation Blueprint: ParentRequest
+    function isValidParentRequest(data) {
+      return data.keys().hasAll([
+        'ownerId', 'parentFirstName', 'studentName', 'isBabyOrToddler',
+        'gradeLevel', 'subjects', 'village', 'city', 'budgetMin', 'budgetMax',
+        'scheduleNote', 'notes', 'preferredLanguage', 'hasNationalId',
+        'nationalIdVerified', 'status', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'parentFirstName', 'studentName', 'isBabyOrToddler',
+        'gradeLevel', 'subjects', 'village', 'city', 'budgetMin', 'budgetMax',
+        'scheduleNote', 'notes', 'preferredLanguage', 'hasNationalId',
+        'nationalIdVerified', 'status', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.parentFirstName is string && data.parentFirstName.size() >= 1 && data.parentFirstName.size() <= 80
+      && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80
+      && data.isBabyOrToddler is bool
+      && isValidGrade(data.gradeLevel)
+      && isBoundedStringList(data.subjects, 8)
+      && data.village is string && data.village.size() >= 1 && data.village.size() <= 100
+      && data.city is string && data.city.size() >= 1 && data.city.size() <= 60
+      && data.budgetMin is number && data.budgetMin >= 50 && data.budgetMin <= 10000
+      && data.budgetMax is number && data.budgetMax >= data.budgetMin && data.budgetMax <= 20000
+      && data.scheduleNote is string && data.scheduleNote.size() <= 240
+      && data.notes is string && data.notes.size() <= 600
+      && isValidLanguage(data.preferredLanguage)
+      && data.hasNationalId is bool
+      && data.nationalIdVerified is bool
+      && data.status in ['pending_review', 'open', 'matched', 'closed']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: TutorProfile
+    function isValidTutorProfile(data) {
+      return data.keys().hasAll([
+        'ownerId', 'fullName', 'bio', 'gradesTaught', 'subjects',
+        'villagesCovered', 'city', 'hourlyRateMin', 'hourlyRateMax',
+        'experienceYears', 'educationSummary', 'languagesSpoken',
+        'hasNationalId', 'hasCv', 'nationalIdVerified', 'cvVerified',
+        'status', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'fullName', 'bio', 'gradesTaught', 'subjects',
+        'villagesCovered', 'city', 'hourlyRateMin', 'hourlyRateMax',
+        'experienceYears', 'educationSummary', 'languagesSpoken',
+        'hasNationalId', 'hasCv', 'nationalIdVerified', 'cvVerified',
+        'status', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
+      && data.bio is string && data.bio.size() >= 10 && data.bio.size() <= 800
+      && isBoundedStringList(data.gradesTaught, 15)
+      && isBoundedStringList(data.subjects, 12)
+      && isBoundedStringList(data.villagesCovered, 12)
+      && data.city is string && data.city.size() >= 1 && data.city.size() <= 60
+      && data.hourlyRateMin is number && data.hourlyRateMin >= 50 && data.hourlyRateMin <= 10000
+      && data.hourlyRateMax is number && data.hourlyRateMax >= data.hourlyRateMin && data.hourlyRateMax <= 20000
+      && data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 60
+      && data.educationSummary is string && data.educationSummary.size() >= 2 && data.educationSummary.size() <= 200
+      && isBoundedStringList(data.languagesSpoken, 6)
+      && data.hasNationalId is bool
+      && data.hasCv is bool
+      && data.nationalIdVerified is bool
+      && data.cvVerified is bool
+      && data.status in ['pending_review', 'approved', 'paused', 'rejected']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: PrivateDocument
+    function isValidPrivateDocument(data) {
+      return data.keys().hasAll([
+        'ownerId', 'role', 'targetId', 'phone', 'email', 'exactAddress',
+        'nationalIdNumber', 'nationalIdFileName', 'nationalIdMimeType',
+        'nationalIdDataUrl', 'cvFileName', 'cvMimeType', 'cvDataUrl',
+        'studentPhotoDataUrl', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'role', 'targetId', 'phone', 'email', 'exactAddress',
+        'nationalIdNumber', 'nationalIdFileName', 'nationalIdMimeType',
+        'nationalIdDataUrl', 'cvFileName', 'cvMimeType', 'cvDataUrl',
+        'studentPhotoDataUrl', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.role in ['parent', 'tutor']
+      && isValidId(data.targetId)
+      && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 40
+      && data.email is string && data.email.size() <= 120
+      && data.exactAddress is string && data.exactAddress.size() >= 2 && data.exactAddress.size() <= 240
+      && data.nationalIdNumber is string && data.nationalIdNumber.size() >= 3 && data.nationalIdNumber.size() <= 60
+      && data.nationalIdFileName is string && data.nationalIdFileName.size() >= 1 && data.nationalIdFileName.size() <= 160
+      && data.nationalIdMimeType is string && data.nationalIdMimeType.size() >= 1 && data.nationalIdMimeType.size() <= 80
+      && data.nationalIdDataUrl is string && data.nationalIdDataUrl.size() >= 10 && data.nationalIdDataUrl.size() <= 260000
+      && data.cvFileName is string && data.cvFileName.size() <= 160
+      && data.cvMimeType is string && data.cvMimeType.size() <= 80
+      && data.cvDataUrl is string && data.cvDataUrl.size() <= 260000
+      && data.studentPhotoDataUrl is string && data.studentPhotoDataUrl.size() <= 260000
+      && (data.role != 'tutor' || (data.cvFileName.size() >= 1 && data.cvDataUrl.size() >= 10))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: MatchAgreement
+    function isValidMatchAgreement(data) {
+      return data.keys().hasAll([
+        'parentRequestId', 'tutorProfileId', 'parentOwnerId', 'tutorOwnerId',
+        'proposedByUid', 'proposedByRole', 'parentDisplayName', 'tutorDisplayName',
+        'studentName', 'gradeLevel', 'village', 'agreedHourlyRate',
+        'parentHasId', 'tutorHasId', 'tutorHasCv', 'status', 'adminNote',
+        'parentOfflineFeeEtb', 'tutorOfflineFeeEtb', 'parentOfflineFeePaid',
+        'tutorOfflineFeePaid', 'offlineFeeReceiptNote', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'parentRequestId', 'tutorProfileId', 'parentOwnerId', 'tutorOwnerId',
+        'proposedByUid', 'proposedByRole', 'parentDisplayName', 'tutorDisplayName',
+        'studentName', 'gradeLevel', 'village', 'agreedHourlyRate',
+        'parentHasId', 'tutorHasId', 'tutorHasCv', 'status', 'adminNote',
+        'parentOfflineFeeEtb', 'tutorOfflineFeeEtb', 'parentOfflineFeePaid',
+        'tutorOfflineFeePaid', 'offlineFeeReceiptNote', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.parentRequestId)
+      && isValidId(data.tutorProfileId)
+      && isValidId(data.parentOwnerId)
+      && isValidId(data.tutorOwnerId)
+      && isValidId(data.proposedByUid)
+      && data.proposedByRole in ['parent', 'tutor', 'admin']
+      && data.parentDisplayName is string && data.parentDisplayName.size() >= 1 && data.parentDisplayName.size() <= 80
+      && data.tutorDisplayName is string && data.tutorDisplayName.size() >= 1 && data.tutorDisplayName.size() <= 100
+      && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80
+      && isValidGrade(data.gradeLevel)
+      && data.village is string && data.village.size() >= 1 && data.village.size() <= 100
+      && data.agreedHourlyRate is number && data.agreedHourlyRate >= 50 && data.agreedHourlyRate <= 20000
+      && data.parentHasId is bool
+      && data.tutorHasId is bool
+      && data.tutorHasCv is bool
+      && data.status in ['pending_admin_approval', 'approved', 'rejected', 'completed']
+      && data.adminNote is string && data.adminNote.size() <= 400
+      && data.parentOfflineFeeEtb is number && data.parentOfflineFeeEtb >= 0 && data.parentOfflineFeeEtb <= 100000
+      && data.tutorOfflineFeeEtb is number && data.tutorOfflineFeeEtb >= 0 && data.tutorOfflineFeeEtb <= 100000
+      && data.parentOfflineFeePaid is bool
+      && data.tutorOfflineFeePaid is bool
+      && data.offlineFeeReceiptNote is string && data.offlineFeeReceiptNote.size() <= 300
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Admins collection
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && request.auth.uid == adminId && isAdmin();
+      allow list, create, update, delete: if false;
+    }
+
+    // Parents collection
+    match /parents/{requestId} {
+      allow get: if isValidId(requestId) && (
+        existing().status in ['open', 'matched'] ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if existing().status in ['open', 'matched'] ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin();
+
+      allow create: if isValidId(requestId)
+        && isSignedIn()
+        && isValidParentRequest(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().hasNationalId == true
+        && incoming().nationalIdVerified == false
+        && incoming().status == 'pending_review'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/privateDocuments/$(requestId))
+        && getAfter(/databases/$(database)/documents/privateDocuments/$(requestId)).data.role == 'parent';
+
+      allow update: if isValidId(requestId)
+        && isSignedIn()
+        && isValidParentRequest(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && existing().status in ['pending_review', 'open']
+            && incoming().nationalIdVerified == existing().nationalIdVerified
+            && incoming().hasNationalId == existing().hasNationalId
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'studentName', 'isBabyOrToddler', 'gradeLevel', 'subjects',
+              'village', 'city', 'budgetMin', 'budgetMax', 'scheduleNote',
+              'notes', 'preferredLanguage', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(requestId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
+    }
+
+    // Tutors collection
+    match /tutors/{tutorId} {
+      allow get: if isValidId(tutorId) && (
+        existing().status == 'approved' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if existing().status == 'approved' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin();
+
+      allow create: if isValidId(tutorId)
+        && isSignedIn()
+        && isValidTutorProfile(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().hasNationalId == true
+        && incoming().hasCv == true
+        && incoming().nationalIdVerified == false
+        && incoming().cvVerified == false
+        && incoming().status == 'pending_review'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/privateDocuments/$(tutorId))
+        && getAfter(/databases/$(database)/documents/privateDocuments/$(tutorId)).data.role == 'tutor';
+
+      allow update: if isValidId(tutorId)
+        && isSignedIn()
+        && isValidTutorProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && existing().status in ['pending_review', 'approved', 'paused']
+            && incoming().nationalIdVerified == existing().nationalIdVerified
+            && incoming().cvVerified == existing().cvVerified
+            && incoming().hasNationalId == existing().hasNationalId
+            && incoming().hasCv == existing().hasCv
+            && incoming().status in ['pending_review', 'paused']
+            && (incoming().status == existing().status || (existing().status == 'approved' && incoming().status == 'paused'))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'bio', 'gradesTaught', 'subjects', 'villagesCovered',
+              'city', 'hourlyRateMin', 'hourlyRateMax', 'experienceYears',
+              'educationSummary', 'languagesSpoken', 'status', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(tutorId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
+    }
+
+    // Private Documents collection (National IDs, CVs, Contact Info)
+    match /privateDocuments/{docId} {
+      allow get: if isValidId(docId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(docId)
+        && isSignedIn()
+        && isValidPrivateDocument(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().targetId == docId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(docId)
+        && isSignedIn()
+        && isValidPrivateDocument(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().role == existing().role
+        && incoming().targetId == existing().targetId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'phone', 'email', 'exactAddress', 'nationalIdNumber',
+              'nationalIdFileName', 'nationalIdMimeType', 'nationalIdDataUrl',
+              'cvFileName', 'cvMimeType', 'cvDataUrl', 'studentPhotoDataUrl',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(docId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
+    }
+
+    // Match Agreements collection
+    match /matchAgreements/{matchId} {
+      allow get: if isValidId(matchId) && isSignedIn() && (
+        existing().parentOwnerId == request.auth.uid ||
+        existing().tutorOwnerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().parentOwnerId == request.auth.uid ||
+        existing().tutorOwnerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isValidId(matchId)
+        && isSignedIn()
+        && isValidMatchAgreement(incoming())
+        && incoming().proposedByUid == request.auth.uid
+        && (incoming().parentOwnerId == request.auth.uid || incoming().tutorOwnerId == request.auth.uid || isAdmin())
+        && incoming().status == 'pending_admin_approval'
+        && incoming().parentOfflineFeePaid == false
+        && incoming().tutorOfflineFeePaid == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/parents/$(incoming().parentRequestId))
+        && exists(/databases/$(database)/documents/tutors/$(incoming().tutorProfileId))
+        && get(/databases/$(database)/documents/parents/$(incoming().parentRequestId)).data.ownerId == incoming().parentOwnerId
+        && get(/databases/$(database)/documents/tutors/$(incoming().tutorProfileId)).data.ownerId == incoming().tutorOwnerId;
+
+      allow update: if isValidId(matchId)
+        && isSignedIn()
+        && isValidMatchAgreement(incoming())
+        && incoming().parentRequestId == existing().parentRequestId
+        && incoming().tutorProfileId == existing().tutorProfileId
+        && incoming().parentOwnerId == existing().parentOwnerId
+        && incoming().tutorOwnerId == existing().tutorOwnerId
+        && incoming().proposedByUid == existing().proposedByUid
+        && incoming().proposedByRole == existing().proposedByRole
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && (
+              incoming().status != 'approved' ||
+              (
+                get(/databases/$(database)/documents/parents/$(existing().parentRequestId)).data.hasNationalId == true
+                && get(/databases/$(database)/documents/tutors/$(existing().tutorProfileId)).data.hasNationalId == true
+                && get(/databases/$(database)/documents/tutors/$(existing().tutorProfileId)).data.hasCv == true
+                && exists(/databases/$(database)/documents/privateDocuments/$(existing().parentRequestId))
+                && exists(/databases/$(database)/documents/privateDocuments/$(existing().tutorProfileId))
+              )
+            )
+          ) ||
+          (
+            existing().status == 'pending_admin_approval'
+            && (existing().parentOwnerId == request.auth.uid || existing().tutorOwnerId == request.auth.uid)
+            && incoming().status == 'rejected'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(matchId) && isAdmin();
+    }
+
+    // Connection check doc
+    match /test/connection {
+      allow get: if true;
+    }
+  }
+}

@@ -1,0 +1,320 @@
+import React, { useState } from 'react';
+import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { AlertCircle, X } from 'lucide-react';
+import type { User } from 'firebase/auth';
+import { db, handleFirestoreError, OperationType } from '../firebase';
+import { formatGradeLabel, type TranslationDict } from '../i18n/translations';
+import type { Language, ParentRequest, TutorProfile } from '../types';
+import { generateSafeId } from '../utils/fileUpload';
+
+interface MatchProposalModalProps {
+  t: TranslationDict;
+  lang: Language;
+  user: User | null;
+  isAdmin: boolean;
+  targetTutor: TutorProfile | null;
+  targetParent: ParentRequest | null;
+  myParentRequests: ParentRequest[];
+  myTutorProfiles: TutorProfile[];
+  allLiveParents: ParentRequest[];
+  allLiveTutors: TutorProfile[];
+  onClose: () => void;
+  onSignIn: () => void;
+  onSuccess: () => void;
+  onGoParentForm?: () => void;
+  onGoTutorForm?: () => void;
+}
+
+export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
+  t,
+  lang,
+  user,
+  isAdmin,
+  targetTutor,
+  targetParent,
+  myParentRequests,
+  myTutorProfiles,
+  allLiveParents,
+  allLiveTutors,
+  onClose,
+  onSignIn,
+  onSuccess,
+  onGoParentForm,
+  onGoTutorForm,
+}) => {
+  const isSample = Boolean(targetTutor?.isSample || targetParent?.isSample);
+  const candidateParents = isAdmin ? allLiveParents : myParentRequests;
+  const candidateTutors = isAdmin ? allLiveTutors : myTutorProfiles;
+
+  const [selectedParentId, setSelectedParentId] = useState<string>(
+    targetParent?.id || candidateParents[0]?.id || ''
+  );
+  const [selectedTutorId, setSelectedTutorId] = useState<string>(
+    targetTutor?.id || candidateTutors[0]?.id || ''
+  );
+  const [agreedHourlyRate, setAgreedHourlyRate] = useState<number>(
+    targetTutor?.hourlyRateMin || targetParent?.budgetMin || 250
+  );
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  if (!targetTutor && !targetParent) return null;
+
+  const chosenParent = targetParent || candidateParents.find((p) => p.id === selectedParentId) || null;
+  const chosenTutor = targetTutor || candidateTutors.find((tut) => tut.id === selectedTutorId) || null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    if (isSample || chosenParent?.isSample || chosenTutor?.isSample) {
+      setErrorMsg('Featured sample profiles cannot be matched directly. Please select or submit a live application first.');
+      return;
+    }
+    if (!chosenParent || !chosenTutor) {
+      setErrorMsg('Please select both a Parent Request and a Tutor Profile.');
+      return;
+    }
+
+    setSubmitting(true);
+    setErrorMsg(null);
+    const matchId = generateSafeId('match');
+
+    try {
+      await setDoc(doc(db, 'matchAgreements', matchId), {
+        parentRequestId: chosenParent.id,
+        tutorProfileId: chosenTutor.id,
+        parentOwnerId: chosenParent.ownerId,
+        tutorOwnerId: chosenTutor.ownerId,
+        proposedByUid: user.uid,
+        proposedByRole: isAdmin ? 'admin' : targetTutor ? 'parent' : 'tutor',
+        parentDisplayName: chosenParent.parentFirstName,
+        tutorDisplayName: chosenTutor.fullName,
+        studentName: chosenParent.studentName,
+        gradeLevel: chosenParent.gradeLevel,
+        village: chosenParent.village,
+        agreedHourlyRate: Math.max(50, Math.min(20000, Number(agreedHourlyRate) || 250)),
+        parentHasId: Boolean(chosenParent.hasNationalId),
+        tutorHasId: Boolean(chosenTutor.hasNationalId),
+        tutorHasCv: Boolean(chosenTutor.hasCv),
+        status: 'pending_admin_approval',
+        adminNote: '',
+        parentOfflineFeeEtb: 0,
+        tutorOfflineFeeEtb: 0,
+        parentOfflineFeePaid: false,
+        tutorOfflineFeePaid: false,
+        offlineFeeReceiptNote: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      onSuccess();
+      onClose();
+    } catch (err) {
+      try {
+        handleFirestoreError(err, OperationType.WRITE, `matchAgreements/${matchId}`);
+      } catch (wrapped) {
+        setErrorMsg(wrapped instanceof Error ? wrapped.message : 'Failed to propose match.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[2px] flex items-center justify-center p-4">
+      <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-5">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h3 className="font-display text-lg font-bold text-slate-900">{t.proposeMatch}</h3>
+            <p className="text-xs text-slate-600 mt-1">
+              {targetTutor
+                ? `Tutor: ${targetTutor.fullName}`
+                : `Student: ${targetParent?.studentName} (${formatGradeLabel(targetParent?.gradeLevel || 'KG 1', lang)})`}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg"
+            aria-label="Close modal"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {!user ? (
+          <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+            <p className="text-sm text-slate-700">{t.signInRequiredBanner}</p>
+            <button
+              type="button"
+              onClick={onSignIn}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-lg"
+            >
+              {t.signIn}
+            </button>
+          </div>
+        ) : isSample ? (
+          <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-900 space-y-3">
+            <p className="font-semibold">Featured Community Spotlight</p>
+            <p className="text-xs">
+              This is a sample showcase profile demonstrating how verified tutors and KG 1 baby students appear on Begara Tutors. Submit a live Parent Need or Tutor Application to propose a coordinator-approved match.
+            </p>
+            {(onGoParentForm || onGoTutorForm) && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                {onGoParentForm && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onGoParentForm();
+                    }}
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59]"
+                  >
+                    {t.heroPrimaryCta}
+                  </button>
+                )}
+                {onGoTutorForm && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onGoTutorForm();
+                    }}
+                    className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+                  >
+                    {t.heroSecondaryCta}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {targetTutor && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Select Your Parent Request
+                </label>
+                {candidateParents.length === 0 ? (
+                  <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2.5">
+                    <p>
+                      You have not submitted a Parent Request with your National ID yet. Please fill out the Parent Need form first.
+                    </p>
+                    {onGoParentForm && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onGoParentForm();
+                        }}
+                        className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59]"
+                      >
+                        {t.heroPrimaryCta}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <select
+                    value={selectedParentId}
+                    onChange={(e) => setSelectedParentId(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                  >
+                    {candidateParents.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.studentName} · {formatGradeLabel(p.gradeLevel, lang)} · {p.village}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
+
+            {targetParent && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Select Your Tutor Profile
+                </label>
+                {candidateTutors.length === 0 ? (
+                  <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2.5">
+                    <p>
+                      You have not submitted a Tutor Application with your CV and National ID yet. Please complete the Tutor Apply form first.
+                    </p>
+                    {onGoTutorForm && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onGoTutorForm();
+                        }}
+                        className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+                      >
+                        {t.heroSecondaryCta}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <select
+                    value={selectedTutorId}
+                    onChange={(e) => setSelectedTutorId(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                  >
+                    {candidateTutors.map((tut) => (
+                      <option key={tut.id} value={tut.id}>
+                        {tut.fullName} · {tut.hourlyRateMin}–{tut.hourlyRateMax} ETB/hr
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Proposed Hourly Rate (ETB / hr)
+              </label>
+              <input
+                type="number"
+                required
+                min={50}
+                max={20000}
+                value={agreedHourlyRate}
+                onChange={(e) => setAgreedHourlyRate(Number(e.target.value))}
+                className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg font-mono-nums"
+              />
+            </div>
+
+            {errorMsg && (
+              <div className="p-3 bg-red-50 border border-red-200 rounded-lg flex items-start gap-2 text-xs text-red-900">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <p>{errorMsg}</p>
+              </div>
+            )}
+
+            <p className="text-xs text-slate-500">
+              All matches require coordinator approval by Endalamaw Yemataw after confirming National IDs on both sides. No online payment occurs here.
+            </p>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting || !chosenParent || !chosenTutor}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] disabled:opacity-50"
+              >
+                {submitting ? t.submitting : t.proposeMatch}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+};

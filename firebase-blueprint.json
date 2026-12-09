@@ -1,0 +1,226 @@
+{
+  "entities": {
+    "ParentRequest": {
+      "title": "ParentRequest",
+      "description": "Public non-PII tutoring request posted by a parent for a student from KG 1 to Grade 12.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentFirstName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "isBabyOrToddler": { "type": "boolean" },
+        "gradeLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "subjects": { "type": "array", "description": "Up to 8 subjects needed" },
+        "village": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "budgetMin": { "type": "number" },
+        "budgetMax": { "type": "number" },
+        "scheduleNote": { "type": "string", "maxLength": 240 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "preferredLanguage": { "type": "string", "enum": ["en", "am", "om", "ti"] },
+        "hasNationalId": { "type": "boolean" },
+        "nationalIdVerified": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending_review", "open", "matched", "closed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "parentFirstName",
+        "studentName",
+        "isBabyOrToddler",
+        "gradeLevel",
+        "subjects",
+        "village",
+        "city",
+        "budgetMin",
+        "budgetMax",
+        "scheduleNote",
+        "notes",
+        "preferredLanguage",
+        "hasNationalId",
+        "nationalIdVerified",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TutorProfile": {
+      "title": "TutorProfile",
+      "description": "Public non-PII tutor application and profile covering grades KG 1 to Grade 12, villages, and hourly rate range.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "bio": { "type": "string", "minLength": 10, "maxLength": 800 },
+        "gradesTaught": { "type": "array", "description": "Grades from KG 1 to Grade 12 (max 15)" },
+        "subjects": { "type": "array", "description": "Subjects taught (max 12)" },
+        "villagesCovered": { "type": "array", "description": "Villages covered (max 12)" },
+        "city": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "hourlyRateMin": { "type": "number" },
+        "hourlyRateMax": { "type": "number" },
+        "experienceYears": { "type": "number" },
+        "educationSummary": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "languagesSpoken": { "type": "array", "description": "Languages spoken (max 6)" },
+        "hasNationalId": { "type": "boolean" },
+        "hasCv": { "type": "boolean" },
+        "nationalIdVerified": { "type": "boolean" },
+        "cvVerified": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending_review", "approved", "paused", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "fullName",
+        "bio",
+        "gradesTaught",
+        "subjects",
+        "villagesCovered",
+        "city",
+        "hourlyRateMin",
+        "hourlyRateMax",
+        "experienceYears",
+        "educationSummary",
+        "languagesSpoken",
+        "hasNationalId",
+        "hasCv",
+        "nationalIdVerified",
+        "cvVerified",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateDocument": {
+      "title": "PrivateDocument",
+      "description": "PII-isolated verification documents (National ID card, CV, phone, email, exact address) readable only by owner and admin.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["parent", "tutor"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 120 },
+        "exactAddress": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "nationalIdNumber": { "type": "string", "minLength": 3, "maxLength": 60 },
+        "nationalIdFileName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "nationalIdMimeType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "nationalIdDataUrl": { "type": "string", "minLength": 10, "maxLength": 260000 },
+        "cvFileName": { "type": "string", "maxLength": 160 },
+        "cvMimeType": { "type": "string", "maxLength": 80 },
+        "cvDataUrl": { "type": "string", "maxLength": 260000 },
+        "studentPhotoDataUrl": { "type": "string", "maxLength": 260000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "role",
+        "targetId",
+        "phone",
+        "email",
+        "exactAddress",
+        "nationalIdNumber",
+        "nationalIdFileName",
+        "nationalIdMimeType",
+        "nationalIdDataUrl",
+        "cvFileName",
+        "cvMimeType",
+        "cvDataUrl",
+        "studentPhotoDataUrl",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MatchAgreement": {
+      "title": "MatchAgreement",
+      "description": "Parent-tutor match agreement approved exclusively by admin once both sides submit National IDs, with off-platform fee tracking.",
+      "type": "object",
+      "properties": {
+        "parentRequestId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tutorProfileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tutorOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "proposedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "proposedByRole": { "type": "string", "enum": ["parent", "tutor", "admin"] },
+        "parentDisplayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "tutorDisplayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "gradeLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "village": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "agreedHourlyRate": { "type": "number" },
+        "parentHasId": { "type": "boolean" },
+        "tutorHasId": { "type": "boolean" },
+        "tutorHasCv": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending_admin_approval", "approved", "rejected", "completed"] },
+        "adminNote": { "type": "string", "maxLength": 400 },
+        "parentOfflineFeeEtb": { "type": "number" },
+        "tutorOfflineFeeEtb": { "type": "number" },
+        "parentOfflineFeePaid": { "type": "boolean" },
+        "tutorOfflineFeePaid": { "type": "boolean" },
+        "offlineFeeReceiptNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "parentRequestId",
+        "tutorProfileId",
+        "parentOwnerId",
+        "tutorOwnerId",
+        "proposedByUid",
+        "proposedByRole",
+        "parentDisplayName",
+        "tutorDisplayName",
+        "studentName",
+        "gradeLevel",
+        "village",
+        "agreedHourlyRate",
+        "parentHasId",
+        "tutorHasId",
+        "tutorHasCv",
+        "status",
+        "adminNote",
+        "parentOfflineFeeEtb",
+        "tutorOfflineFeeEtb",
+        "parentOfflineFeePaid",
+        "tutorOfflineFeePaid",
+        "offlineFeeReceiptNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Document granting administrator role by UID.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/parents/{requestId}": {
+      "schema": { "$ref": "#/entities/ParentRequest" },
+      "description": "Public parent registrations and tutoring needs from KG 1 to Grade 12."
+    },
+    "/tutors/{tutorId}": {
+      "schema": { "$ref": "#/entities/TutorProfile" },
+      "description": "Public tutor applications and verified profiles."
+    },
+    "/privateDocuments/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateDocument" },
+      "description": "PII-isolated National ID, CV, and contact documents."
+    },
+    "/matchAgreements/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchAgreement" },
+      "description": "Match agreements pending or approved by Admin with off-platform fee tracking."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Administrator registry."
+    }
+  }
+}

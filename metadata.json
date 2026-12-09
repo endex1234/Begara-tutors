@@ -1,0 +1,6 @@
+{
+  "name": "Begara Tutors",
+  "description": "Begara Tutors — Developed by Endalamaw Yemataw (2026). Connects verified parents and home tutors across villages from KG 1 to Grade 12 with National ID & CV verification and coordinator-approved agreements.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

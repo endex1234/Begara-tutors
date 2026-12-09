@@ -1,0 +1,875 @@
+import React, { useState } from 'react';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { ArrowLeft, CheckCircle2, Eye, FileText, Lock, ShieldCheck, X, XCircle } from 'lucide-react';
+import type { User } from 'firebase/auth';
+import { db, handleFirestoreError, OperationType } from '../firebase';
+import { formatGradeLabel, type TranslationDict } from '../i18n/translations';
+import {
+  type Language,
+  type MatchAgreement,
+  type ParentRequest,
+  type PrivateDocument,
+  type TutorProfile,
+} from '../types';
+import { generateSafeId } from '../utils/fileUpload';
+
+interface AdminPortalSectionProps {
+  t: TranslationDict;
+  lang: Language;
+  user: User | null;
+  isAdmin: boolean;
+  allParents: ParentRequest[];
+  allTutors: TutorProfile[];
+  allMatches: MatchAgreement[];
+  onSignIn: () => void;
+  onRefresh: () => void;
+  onBack?: () => void;
+}
+
+export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
+  t,
+  lang,
+  user,
+  isAdmin,
+  allParents,
+  allTutors,
+  allMatches,
+  onSignIn,
+  onRefresh,
+  onBack,
+}) => {
+  const [activeTab, setActiveTab] = useState<'applications' | 'matches'>('applications');
+  const [inspectedDoc, setInspectedDoc] = useState<PrivateDocument | null>(null);
+  const [loadingDoc, setLoadingDoc] = useState(false);
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Direct Match Creator (Admin pairs any parent + tutor)
+  const [pairParentId, setPairParentId] = useState('');
+  const [pairTutorId, setPairTutorId] = useState('');
+  const [pairRate, setPairRate] = useState(250);
+
+  // Offline fee ledger drafts keyed by matchId
+  const [ledgerDrafts, setLedgerDrafts] = useState<
+    Record<
+      string,
+      {
+        parentFee: number;
+        tutorFee: number;
+        parentPaid: boolean;
+        tutorPaid: boolean;
+        receiptNote: string;
+        adminNote: string;
+      }
+    >
+  >({});
+
+  const getDraft = (m: MatchAgreement) =>
+    ledgerDrafts[m.id] || {
+      parentFee: m.parentOfflineFeeEtb,
+      tutorFee: m.tutorOfflineFeeEtb,
+      parentPaid: m.parentOfflineFeePaid,
+      tutorPaid: m.tutorOfflineFeePaid,
+      receiptNote: m.offlineFeeReceiptNote,
+      adminNote: m.adminNote,
+    };
+
+  const setDraft = (
+    m: MatchAgreement,
+    patch: Partial<{
+      parentFee: number;
+      tutorFee: number;
+      parentPaid: boolean;
+      tutorPaid: boolean;
+      receiptNote: string;
+      adminNote: string;
+    }>
+  ) => {
+    const current = getDraft(m);
+    setLedgerDrafts((prev) => ({
+      ...prev,
+      [m.id]: { ...current, ...patch },
+    }));
+  };
+
+  const inspectPrivateDocument = async (targetId: string) => {
+    setLoadingDoc(true);
+    setFeedback(null);
+    try {
+      const snap = await getDoc(doc(db, 'privateDocuments', targetId));
+      if (snap.exists()) {
+        setInspectedDoc({ id: snap.id, ...(snap.data() as Omit<PrivateDocument, 'id'>) });
+      } else {
+        setFeedback('No private National ID / CV document found for this entry.');
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `privateDocuments/${targetId}`);
+    } finally {
+      setLoadingDoc(false);
+    }
+  };
+
+  const verifyAndOpenParent = async (req: ParentRequest, approve: boolean) => {
+    if (!req.hasNationalId && approve) {
+      setFeedback('Cannot approve parent request without a National ID.');
+      return;
+    }
+    setActionBusyId(req.id);
+    try {
+      await updateDoc(doc(db, 'parents', req.id), {
+        nationalIdVerified: approve,
+        status: approve ? 'open' : 'closed',
+        updatedAt: serverTimestamp(),
+      });
+      setFeedback(approve ? `Approved parent request for ${req.studentName}.` : `Closed request.`);
+      onRefresh();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `parents/${req.id}`);
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const verifyAndApproveTutor = async (tutor: TutorProfile, approve: boolean) => {
+    if ((!tutor.hasNationalId || !tutor.hasCv) && approve) {
+      setFeedback('Cannot approve tutor without both National ID and CV.');
+      return;
+    }
+    setActionBusyId(tutor.id);
+    try {
+      await updateDoc(doc(db, 'tutors', tutor.id), {
+        nationalIdVerified: approve,
+        cvVerified: approve,
+        status: approve ? 'approved' : 'rejected',
+        updatedAt: serverTimestamp(),
+      });
+      setFeedback(approve ? `Verified & approved tutor ${tutor.fullName}.` : `Declined tutor.`);
+      onRefresh();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `tutors/${tutor.id}`);
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const createDirectMatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !isAdmin) return;
+    const parent = allParents.find((p) => p.id === pairParentId);
+    const tutor = allTutors.find((tut) => tut.id === pairTutorId);
+    if (!parent || !tutor) return;
+
+    const matchId = generateSafeId('match');
+    setActionBusyId('create_direct');
+    try {
+      await setDoc(doc(db, 'matchAgreements', matchId), {
+        parentRequestId: parent.id,
+        tutorProfileId: tutor.id,
+        parentOwnerId: parent.ownerId,
+        tutorOwnerId: tutor.ownerId,
+        proposedByUid: user.uid,
+        proposedByRole: 'admin',
+        parentDisplayName: parent.parentFirstName,
+        tutorDisplayName: tutor.fullName,
+        studentName: parent.studentName,
+        gradeLevel: parent.gradeLevel,
+        village: parent.village,
+        agreedHourlyRate: Math.max(50, Math.min(20000, Number(pairRate) || 250)),
+        parentHasId: parent.hasNationalId,
+        tutorHasId: tutor.hasNationalId,
+        tutorHasCv: tutor.hasCv,
+        status: 'pending_admin_approval',
+        adminNote: '',
+        parentOfflineFeeEtb: 0,
+        tutorOfflineFeeEtb: 0,
+        parentOfflineFeePaid: false,
+        tutorOfflineFeePaid: false,
+        offlineFeeReceiptNote: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      setFeedback(`Created match proposal between ${parent.parentFirstName} and ${tutor.fullName}.`);
+      onRefresh();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `matchAgreements/${matchId}`);
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleMatchDecision = async (
+    match: MatchAgreement,
+    newStatus: 'approved' | 'rejected' | 'completed'
+  ) => {
+    const parentRecord = allParents.find((p) => p.id === match.parentRequestId);
+    const tutorRecord = allTutors.find((tut) => tut.id === match.tutorProfileId);
+    const parentHasId = parentRecord ? parentRecord.hasNationalId : match.parentHasId;
+    const tutorHasId = tutorRecord ? tutorRecord.hasNationalId : match.tutorHasId;
+    const tutorHasCv = tutorRecord ? tutorRecord.hasCv : match.tutorHasCv;
+
+    if (newStatus === 'approved' && (!parentHasId || !tutorHasId || !tutorHasCv)) {
+      setFeedback(t.bothIdsRequiredWarning);
+      return;
+    }
+
+    const draft = getDraft(match);
+    setActionBusyId(match.id);
+    try {
+      await updateDoc(doc(db, 'matchAgreements', match.id), {
+        parentHasId,
+        tutorHasId,
+        tutorHasCv,
+        status: newStatus,
+        adminNote: draft.adminNote.slice(0, 400),
+        parentOfflineFeeEtb: Math.max(0, Number(draft.parentFee) || 0),
+        tutorOfflineFeeEtb: Math.max(0, Number(draft.tutorFee) || 0),
+        parentOfflineFeePaid: draft.parentPaid,
+        tutorOfflineFeePaid: draft.tutorPaid,
+        offlineFeeReceiptNote: draft.receiptNote.slice(0, 300),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (newStatus === 'approved' && parentRecord) {
+        await updateDoc(doc(db, 'parents', parentRecord.id), {
+          nationalIdVerified: true,
+          status: 'matched',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      if (newStatus === 'approved' && tutorRecord) {
+        await updateDoc(doc(db, 'tutors', tutorRecord.id), {
+          nationalIdVerified: true,
+          cvVerified: true,
+          status: 'approved',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      setFeedback(`Agreement ${match.id} updated to ${newStatus}.`);
+      onRefresh();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `matchAgreements/${match.id}`);
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const saveOfflineLedger = async (match: MatchAgreement) => {
+    const draft = getDraft(match);
+    setActionBusyId(match.id);
+    try {
+      await updateDoc(doc(db, 'matchAgreements', match.id), {
+        adminNote: draft.adminNote.slice(0, 400),
+        parentOfflineFeeEtb: Math.max(0, Number(draft.parentFee) || 0),
+        tutorOfflineFeeEtb: Math.max(0, Number(draft.tutorFee) || 0),
+        parentOfflineFeePaid: draft.parentPaid,
+        tutorOfflineFeePaid: draft.tutorPaid,
+        offlineFeeReceiptNote: draft.receiptNote.slice(0, 300),
+        updatedAt: serverTimestamp(),
+      });
+      setFeedback(`Saved offline fee ledger for ${match.parentDisplayName} ↔ ${match.tutorDisplayName}.`);
+      onRefresh();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `matchAgreements/${match.id}`);
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const totalCollectedOffline = allMatches.reduce((sum, m) => {
+    return (
+      sum +
+      (m.parentOfflineFeePaid ? m.parentOfflineFeeEtb : 0) +
+      (m.tutorOfflineFeePaid ? m.tutorOfflineFeeEtb : 0)
+    );
+  }, 0);
+
+  return (
+    <section id="admin" className="py-10 lg:py-14 bg-[#F8FAFC] border-b border-slate-200">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {onBack && (
+          <div className="pb-6 mb-6 border-b border-slate-200">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>{t.backToHome}</span>
+            </button>
+          </div>
+        )}
+
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
+          <div className="space-y-2 max-w-2xl">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+              {t.adminTitle}
+            </h2>
+            <p className="text-sm sm:text-base text-slate-600">{t.adminSubtitle}</p>
+          </div>
+
+          {isAdmin && (
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg border border-slate-200 self-start">
+              <button
+                type="button"
+                onClick={() => setActiveTab('applications')}
+                className={`px-4 py-2 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
+                  activeTab === 'applications' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                ID & CV Verification ({allParents.length + allTutors.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('matches')}
+                className={`px-4 py-2 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap ${
+                  activeTab === 'matches' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                Matches & Offline Fees ({allMatches.length})
+              </button>
+            </div>
+          )}
+        </div>
+
+        {!isAdmin ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+            <div className="flex items-start gap-4">
+              <Lock className="w-6 h-6 text-slate-500 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-slate-900">Coordinator Verification Gate</h3>
+                <p className="text-sm text-slate-600 max-w-2xl">{t.adminOnlyNotice}</p>
+                {user && (
+                  <p className="text-xs text-slate-500">
+                    Currently signed in as: <span className="font-mono-nums">{user.email}</span>. Administrator access is verified server-side by Firebase Authentication and Firestore Security Rules.
+                  </p>
+                )}
+              </div>
+            </div>
+            {!user && (
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="px-5 py-2.5 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] whitespace-nowrap shrink-0"
+              >
+                {t.signIn}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-8">
+            {/* Summary Strip */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white border border-slate-200 rounded-xl p-4">
+                <div className="text-xs text-slate-500">Parent Requests</div>
+                <div className="font-mono-nums text-2xl font-bold text-slate-900 mt-1">
+                  {allParents.length}
+                </div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-xl p-4">
+                <div className="text-xs text-slate-500">Tutor Applications</div>
+                <div className="font-mono-nums text-2xl font-bold text-slate-900 mt-1">
+                  {allTutors.length}
+                </div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-xl p-4">
+                <div className="text-xs text-slate-500">Approved Agreements</div>
+                <div className="font-mono-nums text-2xl font-bold text-[#0F766E] mt-1">
+                  {allMatches.filter((m) => m.status === 'approved' || m.status === 'completed').length}
+                </div>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-xl p-4">
+                <div className="text-xs text-slate-500">Offline Fees Received</div>
+                <div className="font-mono-nums text-2xl font-bold text-slate-900 mt-1">
+                  {totalCollectedOffline.toLocaleString()} ETB
+                </div>
+              </div>
+            </div>
+
+            {feedback && (
+              <div className="p-4 bg-white border border-slate-300 rounded-xl text-sm text-slate-800 flex items-center justify-between gap-4">
+                <span>{feedback}</span>
+                <button
+                  type="button"
+                  onClick={() => setFeedback(null)}
+                  className="text-xs text-slate-500 hover:text-slate-900"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {activeTab === 'applications' ? (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Parent Applications */}
+                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                  <h3 className="text-base font-bold text-slate-900">
+                    Parent Needs & National IDs ({allParents.length})
+                  </h3>
+                  {allParents.length === 0 ? (
+                    <p className="text-sm text-slate-500">No parent requests in database yet.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-200">
+                      {allParents.map((req) => (
+                        <div key={req.id} className="py-4 first:pt-0 last:pb-0 space-y-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="text-sm font-bold text-slate-900">
+                                {req.parentFirstName} — {req.studentName}
+                              </p>
+                              <p className="text-xs text-slate-600">
+                                {formatGradeLabel(req.gradeLevel, lang)} · {req.village} ·{' '}
+                                <span className="font-mono-nums">{req.budgetMin}–{req.budgetMax} ETB/hr</span>
+                              </p>
+                              <p className="text-xs mt-1 font-medium text-slate-700">
+                                Status: {req.status} · National ID: {req.hasNationalId ? 'Submitted' : 'Missing'}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => inspectPrivateDocument(req.id)}
+                              disabled={loadingDoc}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200 shrink-0"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>{t.inspectDocsBtn}</span>
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={!req.hasNationalId || actionBusyId === req.id}
+                              onClick={() => verifyAndOpenParent(req, true)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] disabled:opacity-40"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Verify ID & Open</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={actionBusyId === req.id}
+                              onClick={() => verifyAndOpenParent(req, false)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>Close</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Tutor Applications */}
+                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                  <h3 className="text-base font-bold text-slate-900">
+                    Tutor Applications, CVs & National IDs ({allTutors.length})
+                  </h3>
+                  {allTutors.length === 0 ? (
+                    <p className="text-sm text-slate-500">No tutor applications in database yet.</p>
+                  ) : (
+                    <div className="divide-y divide-slate-200">
+                      {allTutors.map((tut) => (
+                        <div key={tut.id} className="py-4 first:pt-0 last:pb-0 space-y-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="text-sm font-bold text-slate-900">{tut.fullName}</p>
+                              <p className="text-xs text-slate-600">
+                                {tut.villagesCovered.join(', ')} ·{' '}
+                                <span className="font-mono-nums">{tut.hourlyRateMin}–{tut.hourlyRateMax} ETB/hr</span>
+                              </p>
+                              <p className="text-xs text-slate-500 mt-0.5">
+                                Languages: {tut.languagesSpoken.join(', ')}
+                              </p>
+                              <p className="text-xs mt-1 font-medium text-slate-700">
+                                Status: {tut.status} · ID: {tut.hasNationalId ? 'Submitted' : 'Missing'} · CV:{' '}
+                                {tut.hasCv ? 'Submitted' : 'Missing'}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => inspectPrivateDocument(tut.id)}
+                              disabled={loadingDoc}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200 shrink-0"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>{t.inspectDocsBtn}</span>
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={!tut.hasNationalId || !tut.hasCv || actionBusyId === tut.id}
+                              onClick={() => verifyAndApproveTutor(tut, true)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] disabled:opacity-40"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Verify ID & CV</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={actionBusyId === tut.id}
+                              onClick={() => verifyAndApproveTutor(tut, false)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>{t.rejectBtn}</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {/* Direct Match Pairing Form */}
+                <form
+                  onSubmit={createDirectMatch}
+                  className="bg-white border border-slate-200 rounded-xl p-6 grid grid-cols-1 sm:grid-cols-4 gap-4 items-end"
+                >
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Parent Request
+                    </label>
+                    <select
+                      required
+                      value={pairParentId}
+                      onChange={(e) => setPairParentId(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                    >
+                      <option value="">Select parent...</option>
+                      {allParents.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.parentFirstName} ({p.studentName} · {formatGradeLabel(p.gradeLevel, lang)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Tutor Profile
+                    </label>
+                    <select
+                      required
+                      value={pairTutorId}
+                      onChange={(e) => setPairTutorId(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                    >
+                      <option value="">Select tutor...</option>
+                      {allTutors.map((tut) => (
+                        <option key={tut.id} value={tut.id}>
+                          {tut.fullName} ({tut.hourlyRateMin}–{tut.hourlyRateMax} ETB)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Agreed Hourly Rate (ETB)
+                    </label>
+                    <input
+                      type="number"
+                      min={50}
+                      max={20000}
+                      value={pairRate}
+                      onChange={(e) => setPairRate(Number(e.target.value))}
+                      className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg font-mono-nums"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={actionBusyId === 'create_direct'}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] h-[38px]"
+                  >
+                    Create Match Agreement
+                  </button>
+                </form>
+
+                {/* Match Agreements & Offline Fee Ledger */}
+                {allMatches.length === 0 ? (
+                  <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-600">
+                    {t.emptyStateMatches}
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {allMatches.map((match) => {
+                      const draft = getDraft(match);
+                      const parentLive = allParents.find((p) => p.id === match.parentRequestId);
+                      const tutorLive = allTutors.find((tut) => tut.id === match.tutorProfileId);
+                      const parentHasId = parentLive ? parentLive.hasNationalId : match.parentHasId;
+                      const tutorHasId = tutorLive ? tutorLive.hasNationalId : match.tutorHasId;
+                      const tutorHasCv = tutorLive ? tutorLive.hasCv : match.tutorHasCv;
+                      const canApprove = parentHasId && tutorHasId && tutorHasCv;
+
+                      return (
+                        <div
+                          key={match.id}
+                          className="bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+                        >
+                          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                            <div>
+                              <h4 className="text-base font-bold text-slate-900">
+                                {match.parentDisplayName} ({match.studentName}) ↔ {match.tutorDisplayName}
+                              </h4>
+                              <p className="text-xs text-slate-600 mt-1">
+                                {formatGradeLabel(match.gradeLevel, lang)} · {match.village} ·{' '}
+                                <span className="font-mono-nums font-semibold text-[#0F766E]">
+                                  {match.agreedHourlyRate} ETB / hr
+                                </span>{' '}
+                                · Status: <span className="font-semibold">{match.status}</span>
+                              </p>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => inspectPrivateDocument(match.parentRequestId)}
+                                className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
+                              >
+                                Inspect Parent ID
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => inspectPrivateDocument(match.tutorProfileId)}
+                                className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
+                              >
+                                Inspect Tutor ID & CV
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Dual ID Gate Notice */}
+                          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <div className="flex flex-wrap items-center gap-4">
+                              <span className={parentHasId ? 'text-[#0F766E] font-semibold' : 'text-red-700 font-semibold'}>
+                                Parent National ID: {parentHasId ? 'Submitted' : 'Missing'}
+                              </span>
+                              <span className={tutorHasId ? 'text-[#0F766E] font-semibold' : 'text-red-700 font-semibold'}>
+                                Tutor National ID: {tutorHasId ? 'Submitted' : 'Missing'}
+                              </span>
+                              <span className={tutorHasCv ? 'text-[#0F766E] font-semibold' : 'text-red-700 font-semibold'}>
+                                Tutor CV: {tutorHasCv ? 'Submitted' : 'Missing'}
+                              </span>
+                            </div>
+
+                            {!canApprove && (
+                              <span className="text-red-700 font-medium">{t.bothIdsRequiredWarning}</span>
+                            )}
+                          </div>
+
+                          {/* Offline Fee Ledger (No Online Payment Integration) */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                {t.parentFeeLabel}
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={draft.parentFee}
+                                onChange={(e) => setDraft(match, { parentFee: Number(e.target.value) })}
+                                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg font-mono-nums"
+                              />
+                              <label className="inline-flex items-center gap-2 mt-2 text-xs text-slate-700 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={draft.parentPaid}
+                                  onChange={(e) => setDraft(match, { parentPaid: e.target.checked })}
+                                  className="w-4 h-4 rounded border-slate-300 text-[#0F766E]"
+                                />
+                                <span>{draft.parentPaid ? t.paidOffline : t.markPaidOffline}</span>
+                              </label>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                {t.tutorFeeLabel}
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={draft.tutorFee}
+                                onChange={(e) => setDraft(match, { tutorFee: Number(e.target.value) })}
+                                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg font-mono-nums"
+                              />
+                              <label className="inline-flex items-center gap-2 mt-2 text-xs text-slate-700 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={draft.tutorPaid}
+                                  onChange={(e) => setDraft(match, { tutorPaid: e.target.checked })}
+                                  className="w-4 h-4 rounded border-slate-300 text-[#0F766E]"
+                                />
+                                <span>{draft.tutorPaid ? t.paidOffline : t.markPaidOffline}</span>
+                              </label>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                {t.receiptNoteLabel}
+                              </label>
+                              <input
+                                type="text"
+                                maxLength={300}
+                                value={draft.receiptNote}
+                                onChange={(e) => setDraft(match, { receiptNote: e.target.value })}
+                                placeholder="Cash / direct bank ref"
+                                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                Coordinator Note
+                              </label>
+                              <input
+                                type="text"
+                                maxLength={400}
+                                value={draft.adminNote}
+                                onChange={(e) => setDraft(match, { adminNote: e.target.value })}
+                                placeholder="Approval terms or schedule note"
+                                className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+                            <button
+                              type="button"
+                              disabled={actionBusyId === match.id}
+                              onClick={() => saveOfflineLedger(match)}
+                              className="px-3.5 py-2 text-xs font-semibold text-slate-800 bg-slate-100 border border-slate-200 rounded-lg hover:bg-slate-200"
+                            >
+                              {t.saveLedgerBtn}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={actionBusyId === match.id}
+                              onClick={() => handleMatchDecision(match, 'rejected')}
+                              className="px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100"
+                            >
+                              {t.rejectBtn}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!canApprove || actionBusyId === match.id}
+                              onClick={() => handleMatchDecision(match, 'approved')}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] disabled:opacity-40"
+                            >
+                              <ShieldCheck className="w-4 h-4" />
+                              <span>{t.approveBtn}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Private Document Inspection Modal */}
+      {inspectedDoc && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
+              <div>
+                <h3 className="font-display text-lg font-bold text-slate-900">
+                  Private Verification Documents ({inspectedDoc.role})
+                </h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  ID Number: <span className="font-mono-nums font-semibold">{inspectedDoc.nationalIdNumber}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectedDoc(null)}
+                className="p-1 text-slate-500 hover:text-slate-900"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <div>
+                <span className="text-slate-500 block">Phone</span>
+                <span className="font-mono-nums font-semibold text-slate-900">{inspectedDoc.phone}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Email</span>
+                <span className="font-semibold text-slate-900 break-all">{inspectedDoc.email || '—'}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Exact Address</span>
+                <span className="font-semibold text-slate-900">{inspectedDoc.exactAddress}</span>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-slate-800">
+                National ID Card ({inspectedDoc.nationalIdFileName})
+              </div>
+              {inspectedDoc.nationalIdMimeType.startsWith('image/') ? (
+                <img
+                  src={inspectedDoc.nationalIdDataUrl}
+                  alt="Submitted National ID"
+                  className="max-h-72 rounded-lg border border-slate-200 object-contain bg-slate-50"
+                />
+              ) : (
+                <a
+                  href={inspectedDoc.nationalIdDataUrl}
+                  download={inspectedDoc.nationalIdFileName}
+                  className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-[#0F766E] bg-slate-50 border border-slate-200 rounded-lg"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>Download National ID ({inspectedDoc.nationalIdFileName})</span>
+                </a>
+              )}
+            </div>
+
+            {inspectedDoc.role === 'tutor' && inspectedDoc.cvFileName && (
+              <div className="space-y-2 pt-3 border-t border-slate-200">
+                <div className="text-xs font-semibold text-slate-800">
+                  Tutor CV ({inspectedDoc.cvFileName})
+                </div>
+                {inspectedDoc.cvMimeType.startsWith('image/') ? (
+                  <img
+                    src={inspectedDoc.cvDataUrl}
+                    alt="Submitted Tutor CV"
+                    className="max-h-72 rounded-lg border border-slate-200 object-contain bg-slate-50"
+                  />
+                ) : (
+                  <a
+                    href={inspectedDoc.cvDataUrl}
+                    download={inspectedDoc.cvFileName}
+                    className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold text-[#0F766E] bg-slate-50 border border-slate-200 rounded-lg"
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>Download / View CV ({inspectedDoc.cvFileName})</span>
+                  </a>
+                )}
+              </div>
+            )}
+
+            {inspectedDoc.studentPhotoDataUrl && (
+              <div className="space-y-2 pt-3 border-t border-slate-200">
+                <div className="text-xs font-semibold text-slate-800">Student Photo</div>
+                <img
+                  src={inspectedDoc.studentPhotoDataUrl}
+                  alt="Student"
+                  className="max-h-56 rounded-lg border border-slate-200 object-contain bg-slate-50"
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};
