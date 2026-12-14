@@ -123,9 +123,9 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[2px] flex items-center justify-center p-4">
-      <div className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 space-y-5">
-        <div className="flex items-start justify-between gap-4">
+    <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="bg-white border border-slate-200/90 rounded-2xl shadow-2xl max-w-lg w-full p-6 sm:p-7 space-y-5 animate-view-enter">
+        <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-100">
           <div>
             <h3 className="font-display text-lg font-bold text-slate-900">{t.proposeMatch}</h3>
             <p className="text-xs text-slate-600 mt-1">
@@ -137,7 +137,7 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-500 hover:text-slate-900 rounded-lg"
+            className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors"
             aria-label="Close modal"
           >
             <X className="w-5 h-5" />
@@ -145,21 +145,21 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
         </div>
 
         {!user ? (
-          <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+          <div className="p-4 bg-[#F8FAFC] border border-slate-200/80 rounded-xl space-y-3">
             <p className="text-sm text-slate-700">{t.signInRequiredBanner}</p>
             <button
               type="button"
               onClick={onSignIn}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-lg"
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors"
             >
               {t.signIn}
             </button>
           </div>
         ) : isSample ? (
-          <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-900 space-y-3">
+          <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-xl text-sm text-amber-900 space-y-3">
             <p className="font-semibold">Featured Community Spotlight</p>
-            <p className="text-xs">
-              This is a sample showcase profile demonstrating how verified tutors and KG 1 baby students appear on Begara Tutors. Submit a live Parent Need or Tutor Application to propose a coordinator-approved match.
+            <p className="text-xs leading-relaxed">
+              This is a sample showcase profile demonstrating how verified tutors and KG 1 baby students appear on Birhan Tutors. Submit a live Parent Need or Tutor Application to propose a coordinator-approved match.
             </p>
             {(onGoParentForm || onGoTutorForm) && (
               <div className="flex flex-wrap gap-2 pt-1">
@@ -170,7 +170,7 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
                       onClose();
                       onGoParentForm();
                     }}
-                    className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59]"
+                    className="px-3.5 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors"
                   >
                     {t.heroPrimaryCta}
                   </button>
@@ -182,7 +182,7 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
                       onClose();
                       onGoTutorForm();
                     }}
-                    className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+                    className="px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-colors"
                   >
                     {t.heroSecondaryCta}
                   </button>
@@ -198,7 +198,7 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
                   Select Your Parent Request
                 </label>
                 {candidateParents.length === 0 ? (
-                  <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2.5">
+                  <div className="text-xs text-amber-800 bg-amber-50/80 border border-amber-200 rounded-xl p-3.5 space-y-2.5">
                     <p>
                       You have not submitted a Parent Request with your National ID yet. Please fill out the Parent Need form first.
                     </p>
@@ -209,7 +209,7 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
                           onClose();
                           onGoParentForm();
                         }}
-                        className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59]"
+                        className="px-3.5 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors"
                       >
                         {t.heroPrimaryCta}
                       </button>
@@ -219,7 +219,7 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
                   <select
                     value={selectedParentId}
                     onChange={(e) => setSelectedParentId(e.target.value)}
-                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                    className="w-full px-3.5 py-2.5 text-sm bg-[#F8FAFC] focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
                   >
                     {candidateParents.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -237,7 +237,7 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
                   Select Your Tutor Profile
                 </label>
                 {candidateTutors.length === 0 ? (
-                  <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2.5">
+                  <div className="text-xs text-amber-800 bg-amber-50/80 border border-amber-200 rounded-xl p-3.5 space-y-2.5">
                     <p>
                       You have not submitted a Tutor Application with your CV and National ID yet. Please complete the Tutor Apply form first.
                     </p>
@@ -248,7 +248,7 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
                           onClose();
                           onGoTutorForm();
                         }}
-                        className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800"
+                        className="px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-colors"
                       >
                         {t.heroSecondaryCta}
                       </button>
@@ -258,7 +258,7 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
                   <select
                     value={selectedTutorId}
                     onChange={(e) => setSelectedTutorId(e.target.value)}
-                    className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg"
+                    className="w-full px-3.5 py-2.5 text-sm bg-[#F8FAFC] focus:bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
                   >
                     {candidateTutors.map((tut) => (
                       <option key={tut.id} value={tut.id}>
@@ -281,33 +281,33 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
                 max={20000}
                 value={agreedHourlyRate}
                 onChange={(e) => setAgreedHourlyRate(Number(e.target.value))}
-                className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg font-mono-nums"
+                className="w-full px-3.5 py-2.5 text-sm bg-[#F8FAFC] focus:bg-white border border-slate-200 rounded-xl font-mono-nums focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
               />
             </div>
 
             {errorMsg && (
-              <div className="p-3 bg-red-50 border border-red-200 rounded-lg flex items-start gap-2 text-xs text-red-900">
+              <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2 text-xs text-red-900">
                 <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                 <p>{errorMsg}</p>
               </div>
             )}
 
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 leading-relaxed">
               All matches require coordinator approval by Endalamaw Yemataw after confirming National IDs on both sides. No online payment occurs here.
             </p>
 
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submitting || !chosenParent || !chosenTutor}
-                className="px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] disabled:opacity-50"
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] disabled:opacity-50 transition-colors"
               >
                 {submitting ? t.submitting : t.proposeMatch}
               </button>

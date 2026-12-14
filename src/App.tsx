@@ -33,9 +33,9 @@ import { AgreementsSection } from './components/AgreementsSection';
 import { AdminPortalSection } from './components/AdminPortalSection';
 import { MatchProposalModal } from './components/MatchProposalModal';
 
-function BegaraTutorsApp() {
+function BirhanTutorsApp() {
   const [lang, setLang] = useState<Language>(() => {
-    const saved = localStorage.getItem('begara_lang');
+    const saved = localStorage.getItem('birhan_lang') || localStorage.getItem('begara_lang');
     if (saved === 'en' || saved === 'am' || saved === 'om' || saved === 'ti') {
       return saved;
     }
@@ -67,7 +67,7 @@ function BegaraTutorsApp() {
 
   const handleChangeLang = (nextLang: Language) => {
     setLang(nextLang);
-    localStorage.setItem('begara_lang', nextLang);
+    localStorage.setItem('birhan_lang', nextLang);
   };
 
   useEffect(() => {
@@ -311,7 +311,7 @@ function BegaraTutorsApp() {
 
       <main className="flex-1">
         {activeSection === 'directory' && (
-          <>
+          <div className="animate-view-enter">
             <HeroShowcase
               lang={lang}
               onChangeLang={handleChangeLang}
@@ -341,98 +341,106 @@ function BegaraTutorsApp() {
             />
 
             {/* Bottom Role Entry CTA Band */}
-            <section className="bg-white border-b border-slate-200 py-14 lg:py-16">
-              <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6">
-                <div className="space-y-3">
+            <section className="bg-white border-b border-slate-200 py-12 lg:py-14">
+              <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-5">
+                <div className="space-y-2">
                   <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
                     {t.ctaBannerTitle}
                   </h2>
-                  <p className="text-sm sm:text-base text-slate-600 max-w-2xl mx-auto leading-relaxed">
+                  <p className="text-sm sm:text-base text-slate-600">
                     {t.ctaBannerSubtitle}
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
+                <div className="flex flex-wrap items-center justify-center gap-3.5 pt-1">
                   <button
                     type="button"
                     onClick={() => navigateToSection('parent-apply')}
-                    className="inline-flex items-center gap-2.5 px-6 py-3.5 text-sm font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0 shadow-sm"
+                    className="group inline-flex items-center gap-2.5 px-6 py-3.5 text-sm font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
                   >
                     <span>{t.heroPrimaryCta}</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => navigateToSection('tutor-apply')}
-                    className="inline-flex items-center gap-2.5 px-6 py-3.5 text-sm font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 shadow-sm"
+                    className="group inline-flex items-center gap-2.5 px-6 py-3.5 text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
                   >
                     <span>{t.heroSecondaryCta}</span>
-                    <ArrowRight className="w-4 h-4" />
+                    <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
                   </button>
                 </div>
               </div>
             </section>
-          </>
+          </div>
         )}
 
         {activeSection === 'parent-apply' && (
-          <ParentApplicationForm
-            t={t}
-            lang={lang}
-            user={user}
-            onSignIn={handleSignIn}
-            onSuccess={refreshAll}
-            onBack={goHomeTop}
-            onSwitchRole={() => navigateToSection('tutor-apply')}
-          />
+          <div className="animate-view-enter">
+            <ParentApplicationForm
+              t={t}
+              lang={lang}
+              user={user}
+              onSignIn={handleSignIn}
+              onSuccess={refreshAll}
+              onBack={goHomeTop}
+              onSwitchRole={() => navigateToSection('tutor-apply')}
+            />
+          </div>
         )}
 
         {activeSection === 'tutor-apply' && (
-          <TutorApplicationForm
-            t={t}
-            lang={lang}
-            user={user}
-            onSignIn={handleSignIn}
-            onSuccess={refreshAll}
-            onBack={goHomeTop}
-            onSwitchRole={() => navigateToSection('parent-apply')}
-          />
+          <div className="animate-view-enter">
+            <TutorApplicationForm
+              t={t}
+              lang={lang}
+              user={user}
+              onSignIn={handleSignIn}
+              onSuccess={refreshAll}
+              onBack={goHomeTop}
+              onSwitchRole={() => navigateToSection('parent-apply')}
+            />
+          </div>
         )}
 
         {activeSection === 'agreements' && (
-          <AgreementsSection
-            t={t}
-            lang={lang}
-            user={user}
-            myParentRequests={myParentRequests}
-            myTutorProfiles={myTutorProfiles}
-            myMatches={myMatches}
-            onSignIn={handleSignIn}
-            onBack={goHomeTop}
-          />
+          <div className="animate-view-enter">
+            <AgreementsSection
+              t={t}
+              lang={lang}
+              user={user}
+              myParentRequests={myParentRequests}
+              myTutorProfiles={myTutorProfiles}
+              myMatches={myMatches}
+              onSignIn={handleSignIn}
+              onBack={goHomeTop}
+            />
+          </div>
         )}
 
         {activeSection === 'admin' && (
-          <AdminPortalSection
-            t={t}
-            lang={lang}
-            user={user}
-            isAdmin={isAdmin}
-            allParents={adminParents}
-            allTutors={adminTutors}
-            allMatches={adminMatches}
-            onSignIn={handleSignIn}
-            onRefresh={refreshAll}
-            onBack={goHomeTop}
-          />
+          <div className="animate-view-enter">
+            <AdminPortalSection
+              t={t}
+              lang={lang}
+              user={user}
+              isAdmin={isAdmin}
+              allParents={adminParents}
+              allTutors={adminTutors}
+              allMatches={adminMatches}
+              onSignIn={handleSignIn}
+              onRefresh={refreshAll}
+              onBack={goHomeTop}
+            />
+          </div>
         )}
       </main>
 
-      <footer className="bg-white border-t border-slate-200 py-8 no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-600">
+      <footer className="bg-white border-t border-slate-200/90 py-8 no-print">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-500">
           <div className="font-semibold text-slate-900">{t.footerCredit}</div>
-          <div>{t.footerOfflinePolicy}</div>
+          <div className="leading-relaxed">{t.footerOfflinePolicy}</div>
         </div>
       </footer>
 
@@ -463,7 +471,7 @@ function BegaraTutorsApp() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <BegaraTutorsApp />
+      <BirhanTutorsApp />
     </ErrorBoundary>
   );
 }

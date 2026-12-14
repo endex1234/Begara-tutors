@@ -49,7 +49,6 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
   const [exactAddress, setExactAddress] = useState('');
   const [nationalIdNumber, setNationalIdNumber] = useState('');
   const [nationalIdUpload, setNationalIdUpload] = useState<ProcessedUpload | null>(null);
-  const [studentPhotoUpload, setStudentPhotoUpload] = useState<ProcessedUpload | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -65,17 +64,13 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
     });
   };
 
-  const handleFileChange = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-    target: 'id' | 'student'
-  ) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setErrorMsg(null);
     try {
       const processed = await processDocumentUpload(file);
-      if (target === 'id') setNationalIdUpload(processed);
-      else setStudentPhotoUpload(processed);
+      setNationalIdUpload(processed);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to process file.');
     }
@@ -149,7 +144,7 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
         cvFileName: '',
         cvMimeType: '',
         cvDataUrl: '',
-        studentPhotoDataUrl: studentPhotoUpload?.dataUrl || '',
+        studentPhotoDataUrl: '',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -161,7 +156,6 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
       setPlaceChoice('');
       setNotes('');
       setNationalIdUpload(null);
-      setStudentPhotoUpload(null);
       onSuccess();
     } catch (err) {
       try {
@@ -174,11 +168,14 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
     }
   };
 
+  const inputClass =
+    'w-full px-3.5 py-2.5 text-sm bg-[#F8FAFC] focus:bg-white border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]';
+
   return (
-    <section id="parent-apply" className="py-10 lg:py-14 bg-white border-b border-slate-200">
+    <section id="parent-apply" className="py-10 lg:py-14 bg-[#F8FAFC] border-b border-slate-200">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         {(onBack || onSwitchRole) && (
-          <div className="flex flex-wrap items-center justify-between gap-4 pb-6 mb-6 border-b border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-4 pb-6 mb-6 border-b border-slate-200/80">
             {onBack && (
               <button
                 type="button"
@@ -193,7 +190,7 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
               <button
                 type="button"
                 onClick={onSwitchRole}
-                className="text-xs sm:text-sm font-semibold text-[#0F766E] hover:underline"
+                className="text-xs sm:text-sm font-semibold text-[#0F766E] hover:text-[#115E59] hover:underline"
               >
                 {t.heroSecondaryCta}
               </button>
@@ -202,19 +199,19 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
         )}
 
         <div className="space-y-2 mb-8">
-          <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
             {t.parentFormTitle}
           </h2>
-          <p className="text-sm sm:text-base text-slate-600">{t.parentFormSubtitle}</p>
+          <p className="text-sm sm:text-base text-slate-600 leading-relaxed">{t.parentFormSubtitle}</p>
         </div>
 
         {!user && (
-          <div className="mb-6 p-4 bg-slate-50 border border-slate-200 rounded-xl flex flex-wrap items-center justify-between gap-4">
+          <div className="mb-6 p-4 sm:p-5 bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm text-slate-700">{t.signInRequiredBanner}</p>
             <button
               type="button"
               onClick={onSignIn}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] whitespace-nowrap shrink-0"
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0"
             >
               {t.signIn}
             </button>
@@ -222,7 +219,7 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
         )}
 
         {submittedId && (
-          <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-3 text-sm text-emerald-900">
+          <div className="mb-6 p-4 sm:p-5 bg-emerald-50/80 border border-emerald-200 rounded-2xl flex items-start gap-3 text-sm text-emerald-900">
             <CheckCircle2 className="w-5 h-5 text-[#0F766E] shrink-0 mt-0.5" />
             <div>
               <p className="font-semibold">Application submitted for coordinator National ID review.</p>
@@ -234,225 +231,246 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
         )}
 
         {errorMsg && (
-          <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3 text-sm text-red-900">
+          <div className="mb-6 p-4 sm:p-5 bg-red-50 border border-red-200 rounded-2xl flex items-start gap-3 text-sm text-red-900">
             <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
             <p className="break-words">{errorMsg}</p>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-8 bg-[#F8FAFC] border border-slate-200 rounded-xl p-6 sm:p-8">
-          {/* Student & Grade */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                {t.parentFirstNameLabel} *
-              </label>
-              <input
-                type="text"
-                required
-                maxLength={80}
-                value={parentFirstName}
-                onChange={(e) => setParentFirstName(e.target.value)}
-                placeholder="e.g., Tigist Alemu"
-                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
-              />
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-8 bg-white border border-slate-200/90 rounded-2xl p-6 sm:p-9 shadow-[0_1px_3px_rgba(15,23,42,0.04)]"
+        >
+          {/* 01. Student & Grade */}
+          <div className="space-y-5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#0F766E]">
+              <span className="font-mono-nums">01.</span>
+              <span className="text-slate-900">Student & Family Details</span>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                {t.studentNameLabel} *
-              </label>
-              <input
-                type="text"
-                required
-                maxLength={80}
-                value={studentName}
-                onChange={(e) => setStudentName(e.target.value)}
-                placeholder="e.g., Dawit (Age 4) or Meron"
-                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                {t.gradeLevelLabel} *
-              </label>
-              <select
-                value={gradeLevel}
-                onChange={(e) => setGradeLevel(e.target.value as GradeLevel)}
-                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
-              >
-                {GRADE_LEVELS.map((g) => (
-                  <option key={g} value={g}>
-                    {formatGradeLabel(g, lang)}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-end pb-2">
-              <label className="inline-flex items-center gap-2.5 text-sm text-slate-800 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isBabyOrToddler}
-                  onChange={(e) => {
-                    setIsBabyOrToddler(e.target.checked);
-                    if (e.target.checked) setGradeLevel('KG 1');
-                  }}
-                  className="w-4 h-4 rounded border-slate-300 text-[#0F766E] focus:ring-[#0F766E]"
-                />
-                <span>{t.isBabyLabel}</span>
-              </label>
-            </div>
-          </div>
-
-          {/* Subjects */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-2">
-              {t.subjectsLabel} * (max 8)
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {SUBJECT_OPTIONS.map((subj) => {
-                const selected = subjects.includes(subj);
-                return (
-                  <button
-                    key={subj}
-                    type="button"
-                    onClick={() => toggleSubject(subj)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
-                      selected
-                        ? 'bg-[#0F766E] text-white border-[#0F766E]'
-                        : 'bg-white text-slate-700 border-slate-300 hover:border-slate-400'
-                    }`}
-                  >
-                    {subj}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Village & Budget */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            <div className="sm:col-span-2 space-y-2.5">
-              <label className="block text-xs font-semibold text-slate-700">
-                {t.villageLabel} *
-              </label>
-              <select
-                required
-                value={placeChoice}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setPlaceChoice(val);
-                  if (val === '__other__') {
-                    setVillage('');
-                  } else {
-                    setVillage(val);
-                  }
-                }}
-                aria-label={t.villageLabel}
-                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
-              >
-                <option value="">Select place / village...</option>
-                {VILLAGE_SUGGESTIONS.map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-                <option value="__other__">Other (Write your village)</option>
-              </select>
-
-              {placeChoice === '__other__' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  {t.parentFirstNameLabel} *
+                </label>
                 <input
                   type="text"
                   required
-                  maxLength={100}
-                  value={village}
-                  onChange={(e) => setVillage(e.target.value)}
-                  placeholder="Write your village or neighborhood..."
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
+                  maxLength={80}
+                  value={parentFirstName}
+                  onChange={(e) => setParentFirstName(e.target.value)}
+                  placeholder="e.g., Tigist Alemu"
+                  className={inputClass}
                 />
-              )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  {t.studentNameLabel} *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={80}
+                  value={studentName}
+                  onChange={(e) => setStudentName(e.target.value)}
+                  placeholder="e.g., Dawit (Age 4) or Meron"
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  {t.gradeLevelLabel} *
+                </label>
+                <select
+                  value={gradeLevel}
+                  onChange={(e) => setGradeLevel(e.target.value as GradeLevel)}
+                  className={inputClass}
+                >
+                  {GRADE_LEVELS.map((g) => (
+                    <option key={g} value={g}>
+                      {formatGradeLabel(g, lang)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-end pb-2">
+                <label className="inline-flex items-center gap-2.5 text-sm text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isBabyOrToddler}
+                    onChange={(e) => {
+                      setIsBabyOrToddler(e.target.checked);
+                      if (e.target.checked) setGradeLevel('KG 1');
+                    }}
+                    className="w-4 h-4 rounded border-slate-300 text-[#0F766E] focus:ring-[#0F766E]"
+                  />
+                  <span>{t.isBabyLabel}</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          {/* 02. Subjects, Location & Budget */}
+          <div className="pt-7 border-t border-slate-200/80 space-y-6">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#0F766E]">
+              <span className="font-mono-nums">02.</span>
+              <span className="text-slate-900">Subjects, Village & Hourly Budget</span>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                {t.cityLabel} *
+              <label className="block text-xs font-semibold text-slate-700 mb-2">
+                {t.subjectsLabel} * (max 8)
               </label>
-              <input
-                type="text"
-                required
-                maxLength={60}
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/30 focus:border-[#0F766E]"
-              />
+              <div className="flex flex-wrap gap-2">
+                {SUBJECT_OPTIONS.map((subj) => {
+                  const selected = subjects.includes(subj);
+                  return (
+                    <button
+                      key={subj}
+                      type="button"
+                      onClick={() => toggleSubject(subj)}
+                      className={`px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors ${
+                        selected
+                          ? 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs'
+                          : 'bg-[#F8FAFC] text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-white'
+                      }`}
+                    >
+                      {subj}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              <div className="sm:col-span-2 space-y-2.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  {t.villageLabel} *
+                </label>
+                <select
+                  required
+                  value={placeChoice}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setPlaceChoice(val);
+                    if (val === '__other__') {
+                      setVillage('');
+                    } else {
+                      setVillage(val);
+                    }
+                  }}
+                  aria-label={t.villageLabel}
+                  className={inputClass}
+                >
+                  <option value="">Select place / village...</option>
+                  {VILLAGE_SUGGESTIONS.map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                  <option value="__other__">Other (Write your village)</option>
+                </select>
+
+                {placeChoice === '__other__' && (
+                  <input
+                    type="text"
+                    required
+                    maxLength={100}
+                    value={village}
+                    onChange={(e) => setVillage(e.target.value)}
+                    placeholder="Write your village or neighborhood..."
+                    className={inputClass}
+                  />
+                )}
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  {t.hourlyMinLabel}
+                  {t.cityLabel} *
                 </label>
                 <input
-                  type="number"
+                  type="text"
                   required
-                  min={50}
-                  max={10000}
-                  value={budgetMin}
-                  onChange={(e) => setBudgetMin(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg font-mono-nums"
+                  maxLength={60}
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  className={inputClass}
                 />
               </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    {t.hourlyMinLabel}
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={50}
+                    max={10000}
+                    value={budgetMin}
+                    onChange={(e) => setBudgetMin(Number(e.target.value))}
+                    className={`${inputClass} font-mono-nums`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    {t.hourlyMaxLabel}
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={50}
+                    max={20000}
+                    value={budgetMax}
+                    onChange={(e) => setBudgetMax(Number(e.target.value))}
+                    className={`${inputClass} font-mono-nums`}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  {t.hourlyMaxLabel}
+                  {t.scheduleLabel}
                 </label>
                 <input
-                  type="number"
-                  required
-                  min={50}
-                  max={20000}
-                  value={budgetMax}
-                  onChange={(e) => setBudgetMax(Number(e.target.value))}
-                  className="w-full px-3 py-2.5 text-sm bg-white border border-slate-300 rounded-lg font-mono-nums"
+                  type="text"
+                  maxLength={240}
+                  value={scheduleNote}
+                  onChange={(e) => setScheduleNote(e.target.value)}
+                  placeholder="e.g., Mon, Wed, Fri · 4:00 PM – 5:30 PM"
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  {t.notesLabel}
+                </label>
+                <input
+                  type="text"
+                  maxLength={600}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Reading readiness, homework help, gentle approach..."
+                  className={inputClass}
                 />
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                {t.scheduleLabel}
-              </label>
-              <input
-                type="text"
-                maxLength={240}
-                value={scheduleNote}
-                onChange={(e) => setScheduleNote(e.target.value)}
-                placeholder="e.g., Mon, Wed, Fri · 4:00 PM – 5:30 PM"
-                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg"
-              />
+          {/* 03. Private Contact & Mandatory National ID */}
+          <div className="pt-7 border-t border-slate-200/80 space-y-5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#0F766E]">
+              <span className="font-mono-nums">03.</span>
+              <span className="text-slate-900">Private Contact & Mandatory National ID</span>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                {t.notesLabel}
-              </label>
-              <input
-                type="text"
-                maxLength={600}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Reading readiness, homework help, gentle approach..."
-                className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg"
-              />
-            </div>
-          </div>
-
-          {/* Private Contact & Mandatory National ID */}
-          <div className="pt-6 border-t border-slate-200 space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -466,7 +484,7 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="+251 9..."
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg font-mono-nums"
+                  className={`${inputClass} font-mono-nums`}
                 />
               </div>
 
@@ -479,7 +497,7 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
                   maxLength={120}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  className={inputClass}
                 />
               </div>
 
@@ -495,7 +513,7 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
                   value={exactAddress}
                   onChange={(e) => setExactAddress(e.target.value)}
                   placeholder="Sub-city, Woreda, landmark near home"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg"
+                  className={inputClass}
                 />
               </div>
 
@@ -511,56 +529,46 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
                   value={nationalIdNumber}
                   onChange={(e) => setNationalIdNumber(e.target.value)}
                   placeholder="Fayda / National / Kebele ID #"
-                  className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg font-mono-nums"
+                  className={`${inputClass} font-mono-nums`}
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  {t.nationalIdUploadLabel} *
-                </label>
-                <label className="flex flex-col items-center justify-center p-4 bg-white border border-dashed border-slate-300 rounded-lg cursor-pointer hover:border-[#0F766E] transition-colors">
-                  <Upload className="w-5 h-5 text-slate-500 mb-1.5" />
-                  <span className="text-xs font-medium text-slate-800 text-center">
-                    {nationalIdUpload ? nationalIdUpload.fileName : t.nationalIdRequiredHint}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*,.pdf"
-                    onChange={(e) => handleFileChange(e, 'id')}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  {t.studentPhotoLabel}
-                </label>
-                <label className="flex flex-col items-center justify-center p-4 bg-white border border-dashed border-slate-300 rounded-lg cursor-pointer hover:border-[#0F766E] transition-colors">
-                  <Upload className="w-5 h-5 text-slate-500 mb-1.5" />
-                  <span className="text-xs font-medium text-slate-800 text-center">
-                    {studentPhotoUpload ? studentPhotoUpload.fileName : 'JPG / PNG (optional)'}
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => handleFileChange(e, 'student')}
-                    className="hidden"
-                  />
-                </label>
-              </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                {t.nationalIdUploadLabel} *
+              </label>
+              <label
+                className={`flex flex-col items-center justify-center p-5 border border-dashed rounded-xl cursor-pointer transition-all ${
+                  nationalIdUpload
+                    ? 'bg-emerald-50/50 border-[#0F766E]/60'
+                    : 'bg-[#F8FAFC] border-slate-300 hover:border-[#0F766E] hover:bg-emerald-50/20'
+                }`}
+              >
+                {nationalIdUpload ? (
+                  <CheckCircle2 className="w-5 h-5 text-[#0F766E] mb-1.5" />
+                ) : (
+                  <Upload className="w-5 h-5 text-slate-400 mb-1.5" />
+                )}
+                <span className="text-xs font-medium text-slate-800 text-center break-all">
+                  {nationalIdUpload ? nationalIdUpload.fileName : t.nationalIdRequiredHint}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*,.pdf"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+              </label>
             </div>
           </div>
 
-          <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <p className="text-xs text-slate-600 max-w-xl">{t.noPaymentNote}</p>
+          <div className="pt-6 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <p className="text-xs text-slate-500 max-w-xl leading-relaxed">{t.noPaymentNote}</p>
             <button
               type="submit"
               disabled={submitting}
-              className="px-6 py-3 text-sm font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+              className="px-6 py-3 text-sm font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] disabled:opacity-60 transition-all shadow-sm hover:-translate-y-[1px] whitespace-nowrap shrink-0"
             >
               {submitting ? t.submitting : t.submitParentBtn}
             </button>

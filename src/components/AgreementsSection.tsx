@@ -41,10 +41,10 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
   };
 
   return (
-    <section id="agreements" className="py-10 lg:py-14 bg-white border-b border-slate-200">
+    <section id="agreements" className="py-10 lg:py-14 bg-[#F8FAFC] border-b border-slate-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {onBack && (
-          <div className="pb-6 mb-6 border-b border-slate-200">
+          <div className="pb-6 mb-6 border-b border-slate-200/80">
             <button
               type="button"
               onClick={onBack}
@@ -57,19 +57,19 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
         )}
 
         <div className="space-y-2 mb-8">
-          <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
             {t.agreementsTitle}
           </h2>
-          <p className="text-sm sm:text-base text-slate-600">{t.agreementsSubtitle}</p>
+          <p className="text-sm sm:text-base text-slate-600 leading-relaxed">{t.agreementsSubtitle}</p>
         </div>
 
         {!user ? (
-          <div className="p-6 bg-[#F8FAFC] border border-slate-200 rounded-xl flex flex-wrap items-center justify-between gap-4">
+          <div className="p-6 bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm text-slate-700">{t.signInRequiredBanner}</p>
             <button
               type="button"
               onClick={onSignIn}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59]"
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors"
             >
               {t.signIn}
             </button>
@@ -78,25 +78,35 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
           <div className="space-y-10">
             {/* My Submitted Profiles Summary */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-6 space-y-4">
-                <h3 className="text-sm font-bold text-slate-900">
-                  My Parent Tutoring Needs ({myParentRequests.length})
+              <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
+                <h3 className="font-display text-sm font-bold text-slate-900">
+                  My Parent Tutoring Needs{' '}
+                  <span className="font-mono-nums text-slate-500 font-medium">
+                    ({myParentRequests.length})
+                  </span>
                 </h3>
                 {myParentRequests.length === 0 ? (
                   <p className="text-xs text-slate-500">No parent requests submitted yet.</p>
                 ) : (
-                  <div className="divide-y divide-slate-200">
+                  <div className="divide-y divide-slate-100">
                     {myParentRequests.map((req) => (
-                      <div key={req.id} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4">
+                      <div key={req.id} className="py-3.5 first:pt-0 last:pb-0 flex items-center justify-between gap-4">
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-slate-900 truncate">
                             {req.studentName} · {formatGradeLabel(req.gradeLevel, lang)}
                           </p>
-                          <p className="text-xs text-slate-600">
-                            {req.village} · <span className="font-mono-nums">{req.budgetMin}–{req.budgetMax} {t.perHour}</span>
+                          <p className="text-xs text-slate-600 mt-0.5">
+                            {req.village} ·{' '}
+                            <span className="font-mono-nums">
+                              {req.budgetMin}–{req.budgetMax} {t.perHour}
+                            </span>
                           </p>
                         </div>
-                        <span className="text-xs font-medium text-slate-700 whitespace-nowrap shrink-0">
+                        <span
+                          className={`text-xs font-semibold whitespace-nowrap shrink-0 ${
+                            req.nationalIdVerified ? 'text-[#0F766E]' : 'text-amber-700'
+                          }`}
+                        >
                           {req.nationalIdVerified ? t.verifiedId : t.statusPendingReview}
                         </span>
                       </div>
@@ -105,27 +115,36 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                 )}
               </div>
 
-              <div className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-6 space-y-4">
-                <h3 className="text-sm font-bold text-slate-900">
-                  My Tutor Applications ({myTutorProfiles.length})
+              <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
+                <h3 className="font-display text-sm font-bold text-slate-900">
+                  My Tutor Applications{' '}
+                  <span className="font-mono-nums text-slate-500 font-medium">
+                    ({myTutorProfiles.length})
+                  </span>
                 </h3>
                 {myTutorProfiles.length === 0 ? (
                   <p className="text-xs text-slate-500">No tutor applications submitted yet.</p>
                 ) : (
-                  <div className="divide-y divide-slate-200">
+                  <div className="divide-y divide-slate-100">
                     {myTutorProfiles.map((tut) => (
-                      <div key={tut.id} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4">
+                      <div key={tut.id} className="py-3.5 first:pt-0 last:pb-0 flex items-center justify-between gap-4">
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-slate-900 truncate">{tut.fullName}</p>
-                          <p className="text-xs text-slate-600">
+                          <p className="text-xs text-slate-600 mt-0.5">
                             {tut.villagesCovered.slice(0, 2).join(', ')} ·{' '}
-                            <span className="font-mono-nums">{tut.hourlyRateMin}–{tut.hourlyRateMax} {t.perHour}</span>
+                            <span className="font-mono-nums">
+                              {tut.hourlyRateMin}–{tut.hourlyRateMax} {t.perHour}
+                            </span>
                           </p>
-                          <p className="text-xs text-slate-500 truncate">
+                          <p className="text-xs text-slate-500 truncate mt-0.5">
                             {tut.languagesSpoken.join(' · ')}
                           </p>
                         </div>
-                        <span className="text-xs font-medium text-slate-700 whitespace-nowrap shrink-0">
+                        <span
+                          className={`text-xs font-semibold whitespace-nowrap shrink-0 ${
+                            tut.status === 'approved' ? 'text-[#0F766E]' : 'text-amber-700'
+                          }`}
+                        >
                           {tut.status === 'approved' ? t.statusApproved : t.statusPendingReview}
                         </span>
                       </div>
@@ -137,11 +156,14 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
 
             {/* Match Agreements */}
             <div>
-              <h3 className="text-base font-bold text-slate-900 mb-4">
-                Match Agreements ({myMatches.length})
+              <h3 className="font-display text-base font-bold text-slate-900 mb-4">
+                Match Agreements{' '}
+                <span className="font-mono-nums text-slate-500 font-medium">
+                  ({myMatches.length})
+                </span>
               </h3>
               {myMatches.length === 0 ? (
-                <div className="p-8 bg-[#F8FAFC] border border-slate-200 rounded-xl text-center text-sm text-slate-600">
+                <div className="p-10 bg-white border border-slate-200/90 rounded-2xl text-center text-sm text-slate-600 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                   {t.emptyStateMatches}
                 </div>
               ) : (
@@ -149,26 +171,28 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                   {myMatches.map((match) => (
                     <div
                       key={match.id}
-                      className="bg-[#F8FAFC] border border-slate-200 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                      className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col md:flex-row md:items-center justify-between gap-4"
                     >
                       <div className="space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-900">
                           <span>{match.parentDisplayName} ({match.studentName})</span>
-                          <span aria-hidden="true">↔</span>
+                          <span aria-hidden="true" className="text-slate-400">↔</span>
                           <span>{match.tutorDisplayName}</span>
                         </div>
                         <div className="text-xs text-slate-600 flex flex-wrap gap-x-2 gap-y-1">
                           <span>{formatGradeLabel(match.gradeLevel, lang)}</span>
-                          <span aria-hidden="true">·</span>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
                           <span>{match.village}</span>
-                          <span aria-hidden="true">·</span>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
                           <span className="font-mono-nums font-semibold text-[#0F766E]">
                             {match.agreedHourlyRate} {t.perHour}
                           </span>
                         </div>
                         <div className="text-xs text-slate-500 flex flex-wrap gap-x-3 gap-y-1">
                           <span>Parent ID: {match.parentHasId ? 'Submitted' : 'Missing'}</span>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
                           <span>Tutor ID: {match.tutorHasId ? 'Submitted' : 'Missing'}</span>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
                           <span>Tutor CV: {match.tutorHasCv ? 'Submitted' : 'Missing'}</span>
                         </div>
                         {match.adminNote && (
@@ -198,7 +222,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                           <button
                             type="button"
                             onClick={() => setPrintableMatch(match)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 transition-colors"
                           >
                             <Printer className="w-3.5 h-3.5" />
                             <span>{t.printAgreementBtn}</span>
@@ -216,21 +240,21 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
 
       {/* Printable Agreement Modal */}
       {printableMatch && (
-        <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-xl w-full p-8 space-y-6">
-            <div className="border-b border-slate-200 pb-4 flex items-start justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200/90 rounded-2xl shadow-2xl max-w-xl w-full p-8 space-y-6">
+            <div className="border-b border-slate-200 pb-4 flex items-start justify-between gap-4">
               <div>
                 <h3 className="font-display text-xl font-bold text-slate-900">
-                  Begara Tutors — Official Placement Agreement
+                  Birhan Tutors — Official Placement Agreement
                 </h3>
                 <p className="text-xs text-slate-500 mt-1">
-                  Coordinator: Endalamaw Yemataw · Agreement #{printableMatch.id}
+                  Coordinator: Endalamaw Yemataw · Agreement <span className="font-mono-nums">#{printableMatch.id}</span>
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setPrintableMatch(null)}
-                className="text-xs text-slate-500 hover:text-slate-900 no-print"
+                className="text-xs font-medium text-slate-500 hover:text-slate-900 no-print"
               >
                 Close
               </button>
@@ -239,35 +263,35 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
             <dl className="grid grid-cols-2 gap-4 text-sm">
               <div>
                 <dt className="text-xs text-slate-500">Parent / Guardian</dt>
-                <dd className="font-semibold text-slate-900">{printableMatch.parentDisplayName}</dd>
+                <dd className="font-semibold text-slate-900 mt-0.5">{printableMatch.parentDisplayName}</dd>
               </div>
               <div>
                 <dt className="text-xs text-slate-500">Verified Tutor</dt>
-                <dd className="font-semibold text-slate-900">{printableMatch.tutorDisplayName}</dd>
+                <dd className="font-semibold text-slate-900 mt-0.5">{printableMatch.tutorDisplayName}</dd>
               </div>
               <div>
                 <dt className="text-xs text-slate-500">Student & Grade</dt>
-                <dd className="font-semibold text-slate-900">
+                <dd className="font-semibold text-slate-900 mt-0.5">
                   {printableMatch.studentName} ({formatGradeLabel(printableMatch.gradeLevel, lang)})
                 </dd>
               </div>
               <div>
                 <dt className="text-xs text-slate-500">Village</dt>
-                <dd className="font-semibold text-slate-900">{printableMatch.village}</dd>
+                <dd className="font-semibold text-slate-900 mt-0.5">{printableMatch.village}</dd>
               </div>
               <div>
                 <dt className="text-xs text-slate-500">Agreed Hourly Rate</dt>
-                <dd className="font-mono-nums font-bold text-[#0F766E]">
+                <dd className="font-mono-nums font-bold text-[#0F766E] mt-0.5">
                   {printableMatch.agreedHourlyRate} ETB / hr
                 </dd>
               </div>
               <div>
                 <dt className="text-xs text-slate-500">National ID Verification</dt>
-                <dd className="font-semibold text-[#0F766E]">Both Parent & Tutor Verified</dd>
+                <dd className="font-semibold text-[#0F766E] mt-0.5">Both Parent & Tutor Verified</dd>
               </div>
             </dl>
 
-            <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 leading-relaxed">
+            <div className="p-4 bg-[#F8FAFC] border border-slate-200/80 rounded-xl text-xs text-slate-600 leading-relaxed">
               {t.noPaymentNote}
             </div>
 
@@ -275,7 +299,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59]"
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors"
               >
                 <Printer className="w-4 h-4" />
                 <span>{t.printAgreementBtn}</span>
