@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { ArrowLeft, CheckCircle2, Upload, AlertCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronDown, Plus, Upload, AlertCircle, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { formatGradeLabel, type TranslationDict } from '../i18n/translations';
@@ -37,6 +37,10 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
   const [isBabyOrToddler, setIsBabyOrToddler] = useState(false);
   const [gradeLevel, setGradeLevel] = useState<GradeLevel>('KG 1');
   const [subjects, setSubjects] = useState<string[]>(['Early Childhood & Phonics']);
+  const [customSubject, setCustomSubject] = useState('');
+  const [subjectMenuOpen, setSubjectMenuOpen] = useState(false);
+  const subjectDropdownRef = useRef<HTMLDivElement | null>(null);
+
   const [village, setVillage] = useState('');
   const [placeChoice, setPlaceChoice] = useState('');
   const [city, setCity] = useState('Addis Ababa');
@@ -54,6 +58,29 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submittedId, setSubmittedId] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!subjectMenuOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        subjectDropdownRef.current &&
+        !subjectDropdownRef.current.contains(event.target as Node)
+      ) {
+        setSubjectMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSubjectMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [subjectMenuOpen]);
+
   const toggleSubject = (subj: string) => {
     setSubjects((prev) => {
       if (prev.includes(subj)) {
@@ -62,6 +89,27 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
       if (prev.length >= 8) return prev;
       return [...prev, subj];
     });
+  };
+
+  const parseCommaEntries = (raw: string): string[] =>
+    raw
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
+
+  const addCustomSubject = () => {
+    const entries = parseCommaEntries(customSubject);
+    if (entries.length === 0) return;
+    setSubjects((prev) => {
+      const next = [...prev];
+      for (const entry of entries) {
+        if (!next.includes(entry) && next.length < 8) {
+          next.push(entry);
+        }
+      }
+      return next;
+    });
+    setCustomSubject('');
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -101,6 +149,18 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
       return;
     }
 
+    const pendingSubjects = parseCommaEntries(customSubject);
+    const finalSubjects = [...subjects];
+    for (const entry of pendingSubjects) {
+      if (!finalSubjects.includes(entry) && finalSubjects.length < 8) {
+        finalSubjects.push(entry);
+      }
+    }
+    if (finalSubjects.length === 0) {
+      setErrorMsg('Please select at least one subject.');
+      return;
+    }
+
     setSubmitting(true);
     const reqId = generateSafeId('req');
 
@@ -115,7 +175,7 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
         studentName: studentName.trim().slice(0, 80),
         isBabyOrToddler,
         gradeLevel,
-        subjects: subjects.slice(0, 8),
+        subjects: finalSubjects.slice(0, 8),
         village: village.trim().slice(0, 100),
         city: (city.trim() || 'Addis Ababa').slice(0, 60),
         budgetMin: Math.max(50, Math.min(10000, Number(budgetMin) || 150)),
@@ -154,6 +214,7 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
       setStudentName('');
       setVillage('');
       setPlaceChoice('');
+      setCustomSubject('');
       setNotes('');
       setNationalIdUpload(null);
       onSuccess();
@@ -321,28 +382,128 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-2">
-                {t.subjectsLabel} * (max 8)
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {SUBJECT_OPTIONS.map((subj) => {
-                  const selected = subjects.includes(subj);
-                  return (
-                    <button
-                      key={subj}
-                      type="button"
-                      onClick={() => toggleSubject(subj)}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-xl border transition-colors ${
-                        selected
-                          ? 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs'
-                          : 'bg-[#F8FAFC] text-slate-700 border-slate-200 hover:border-slate-300 hover:bg-white'
-                      }`}
-                    >
-                      {subj}
-                    </button>
-                  );
-                })}
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label className="block text-xs font-semibold text-slate-700">
+                  {t.subjectsLabel} *
+                </label>
+                <span className="font-mono-nums text-[11px] font-semibold text-[#0F766E]">
+                  {subjects.length}/8
+                </span>
               </div>
+
+              <div ref={subjectDropdownRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setSubjectMenuOpen((prev) => !prev)}
+                  aria-expanded={subjectMenuOpen}
+                  aria-haspopup="listbox"
+                  className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm bg-[#F8FAFC] hover:bg-white border border-slate-200 rounded-xl text-left transition-colors focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
+                >
+                  <span className="truncate text-slate-800">
+                    {subjects.length > 0 ? subjects.join(', ') : 'Select subjects...'}
+                  </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${
+                      subjectMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {subjectMenuOpen && (
+                  <div className="absolute z-20 left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden">
+                    <ul
+                      className="divide-y divide-slate-100 max-h-56 overflow-y-auto"
+                      aria-label={t.subjectsLabel}
+                    >
+                      {[
+                        ...SUBJECT_OPTIONS,
+                        ...subjects.filter(
+                          (s) => !SUBJECT_OPTIONS.includes(s as (typeof SUBJECT_OPTIONS)[number])
+                        ),
+                      ].map((subj) => {
+                        const selected = subjects.includes(subj);
+                        const disabled = !selected && subjects.length >= 8;
+                        return (
+                          <li key={subj}>
+                            <label
+                              className={`flex items-center justify-between gap-3 px-3.5 py-2 text-xs sm:text-sm transition-colors ${
+                                disabled
+                                  ? 'opacity-50 cursor-not-allowed'
+                                  : 'cursor-pointer hover:bg-slate-50'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2.5 text-slate-800 font-medium">
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  disabled={disabled}
+                                  onChange={() => toggleSubject(subj)}
+                                  className="w-4 h-4 rounded border-slate-300 text-[#0F766E] focus:ring-[#0F766E]"
+                                />
+                                <span>{subj}</span>
+                              </span>
+                              {selected && (
+                                <span className="text-[11px] font-semibold text-[#0F766E]">
+                                  Selected
+                                </span>
+                              )}
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+
+                    <div className="p-2.5 bg-[#F8FAFC] border-t border-slate-200 flex items-center gap-2">
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={customSubject}
+                        onChange={(e) => setCustomSubject(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            addCustomSubject();
+                          }
+                        }}
+                        placeholder="Write other subject..."
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
+                      />
+                      <button
+                        type="button"
+                        onClick={addCustomSubject}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSubjectMenuOpen(false)}
+                        className="px-2.5 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] shrink-0"
+                      >
+                        Done
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {subjects.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mt-2.5">
+                  {subjects.map((selectedSubj) => (
+                    <button
+                      key={selectedSubj}
+                      type="button"
+                      onClick={() => toggleSubject(selectedSubj)}
+                      title={subjects.length > 1 ? 'Click to remove' : ''}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#0F766E] bg-emerald-50 border border-emerald-200/80 rounded-lg hover:bg-emerald-100 transition-colors"
+                    >
+                      <span>{selectedSubj}</span>
+                      {subjects.length > 1 && <X className="w-3 h-3" />}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
