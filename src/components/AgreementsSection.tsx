@@ -248,7 +248,10 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                   Birhan Tutors — Official Placement Agreement
                 </h3>
                 <p className="text-xs text-slate-500 mt-1">
-                  Coordinator: Endalamaw Yemataw · Agreement <span className="font-mono-nums">#{printableMatch.id}</span>
+                  Coordinator: Endalamaw Yemataw ·{' '}
+                  <span className="font-mono-nums">0703144821 / 0925783645</span> · Telegram:{' '}
+                  @index-19 · Agreement{' '}
+                  <span className="font-mono-nums">#{printableMatch.id}</span>
                 </p>
               </div>
               <button

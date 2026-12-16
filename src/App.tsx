@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Phone, Send } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import {
@@ -438,8 +438,36 @@ function BirhanTutorsApp() {
       </main>
 
       <footer className="bg-white border-t border-slate-200/90 py-8 no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 text-xs text-slate-500">
           <div className="font-semibold text-slate-900">{t.footerCredit}</div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-slate-700 font-medium">
+            <a
+              href="tel:0703144821"
+              className="inline-flex items-center gap-1.5 hover:text-[#0F766E] transition-colors font-mono-nums"
+            >
+              <Phone className="w-3.5 h-3.5 text-[#0F766E]" />
+              <span>0703144821</span>
+            </a>
+            <span aria-hidden="true" className="text-slate-300">/</span>
+            <a
+              href="tel:0925783645"
+              className="hover:text-[#0F766E] transition-colors font-mono-nums"
+            >
+              0925783645
+            </a>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <a
+              href="https://t.me/index-19"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 hover:text-[#0F766E] transition-colors"
+            >
+              <Send className="w-3.5 h-3.5 text-[#0F766E]" />
+              <span>Telegram: @index-19</span>
+            </a>
+          </div>
+
           <div className="leading-relaxed">{t.footerOfflinePolicy}</div>
         </div>
       </footer>

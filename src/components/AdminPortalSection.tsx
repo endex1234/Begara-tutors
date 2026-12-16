@@ -1,6 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { ArrowLeft, CheckCircle2, Eye, FileText, Lock, ShieldCheck, X, XCircle } from 'lucide-react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  Eye,
+  FileText,
+  Lock,
+  ShieldCheck,
+  X,
+  XCircle,
+} from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { formatGradeLabel, type TranslationDict } from '../i18n/translations';
@@ -12,6 +22,48 @@ import {
   type TutorProfile,
 } from '../types';
 import { generateSafeId } from '../utils/fileUpload';
+
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  try {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx === -1) return null;
+    const header = dataUrl.slice(0, commaIdx);
+    const body = dataUrl.slice(commaIdx + 1);
+    const mimeMatch = header.match(/^data:([^;]+)/i);
+    const mimeType = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+    const isBase64 = /;base64/i.test(header);
+
+    if (isBase64) {
+      const binary = atob(body);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return new Blob([bytes], { type: mimeType });
+    }
+
+    const decodedText = decodeURIComponent(body);
+    return new Blob([decodedText], { type: mimeType });
+  } catch {
+    return null;
+  }
+}
+
+function decodeTextDataUrl(dataUrl: string): string | null {
+  try {
+    if (!dataUrl.startsWith('data:text/')) return null;
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx === -1) return null;
+    const header = dataUrl.slice(0, commaIdx);
+    const body = dataUrl.slice(commaIdx + 1);
+    if (/;base64/i.test(header)) {
+      return atob(body);
+    }
+    return decodeURIComponent(body);
+  } catch {
+    return null;
+  }
+}
 
 interface AdminPortalSectionProps {
   t: TranslationDict;
@@ -40,9 +92,91 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'applications' | 'matches'>('applications');
   const [inspectedDoc, setInspectedDoc] = useState<PrivateDocument | null>(null);
+  const [idPdfUrl, setIdPdfUrl] = useState<string | null>(null);
+  const [cvPdfUrl, setCvPdfUrl] = useState<string | null>(null);
   const [loadingDoc, setLoadingDoc] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!inspectedDoc) {
+      setIdPdfUrl(null);
+      setCvPdfUrl(null);
+      return;
+    }
+
+    const createdUrls: string[] = [];
+
+    if (inspectedDoc.nationalIdDataUrl.startsWith('data:application/pdf')) {
+      const blob = dataUrlToBlob(inspectedDoc.nationalIdDataUrl);
+      if (blob) {
+        const url = URL.createObjectURL(blob);
+        createdUrls.push(url);
+        setIdPdfUrl(url);
+      } else {
+        setIdPdfUrl(null);
+      }
+    } else {
+      setIdPdfUrl(null);
+    }
+
+    if (inspectedDoc.cvDataUrl && inspectedDoc.cvDataUrl.startsWith('data:application/pdf')) {
+      const blob = dataUrlToBlob(inspectedDoc.cvDataUrl);
+      if (blob) {
+        const url = URL.createObjectURL(blob);
+        createdUrls.push(url);
+        setCvPdfUrl(url);
+      } else {
+        setCvPdfUrl(null);
+      }
+    } else {
+      setCvPdfUrl(null);
+    }
+
+    return () => {
+      createdUrls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [inspectedDoc]);
+
+  const handleDownloadDocument = (dataUrl: string, rawFileName: string) => {
+    const blob = dataUrlToBlob(dataUrl);
+    const mimeMatch = dataUrl.match(/^data:([^;]+)/i);
+    const actualMime = (mimeMatch ? mimeMatch[1] : '').toLowerCase();
+    const baseClean = (rawFileName || 'document').replace(/[\\/:*?"<>|]+/g, '_');
+    const stem = baseClean.replace(/\.[^/.]+$/, '') || 'document';
+
+    let downloadName = baseClean;
+    if (actualMime === 'image/jpeg') {
+      downloadName = `${stem}.jpg`;
+    } else if (actualMime === 'image/png') {
+      downloadName = `${stem}.png`;
+    } else if (actualMime === 'image/webp') {
+      downloadName = `${stem}.webp`;
+    } else if (actualMime === 'application/pdf') {
+      downloadName = `${stem}.pdf`;
+    } else if (actualMime.startsWith('text/plain')) {
+      downloadName = `${stem}.txt`;
+    }
+
+    if (blob) {
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = downloadName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+      return;
+    }
+
+    const fallbackLink = document.createElement('a');
+    fallbackLink.href = dataUrl;
+    fallbackLink.download = downloadName;
+    document.body.appendChild(fallbackLink);
+    fallbackLink.click();
+    document.body.removeChild(fallbackLink);
+  };
 
   // Direct Match Creator (Admin pairs any parent + tutor)
   const [pairParentId, setPairParentId] = useState('');
@@ -841,48 +975,125 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
               </div>
             </div>
 
-            <div className="space-y-2">
-              <div className="text-xs font-semibold text-slate-800">
-                National ID Card ({inspectedDoc.nationalIdFileName})
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-slate-800">
+                  National ID Card ({inspectedDoc.nationalIdFileName})
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleDownloadDocument(
+                      inspectedDoc.nationalIdDataUrl,
+                      inspectedDoc.nationalIdFileName
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>
+                    {inspectedDoc.nationalIdDataUrl.startsWith('data:text/plain')
+                      ? 'Download Receipt (.txt)'
+                      : 'Download National ID'}
+                  </span>
+                </button>
               </div>
-              {inspectedDoc.nationalIdMimeType.startsWith('image/') ? (
+
+              {inspectedDoc.nationalIdDataUrl.startsWith('data:image/') ||
+              inspectedDoc.nationalIdMimeType.startsWith('image/') ? (
                 <img
                   src={inspectedDoc.nationalIdDataUrl}
                   alt="Submitted National ID"
                   className="max-h-72 rounded-xl border border-slate-200 object-contain bg-[#F8FAFC]"
                 />
-              ) : (
-                <a
-                  href={inspectedDoc.nationalIdDataUrl}
-                  download={inspectedDoc.nationalIdFileName}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-[#0F766E] bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 transition-colors"
+              ) : idPdfUrl ? (
+                <object
+                  data={idPdfUrl}
+                  type="application/pdf"
+                  className="w-full h-80 rounded-xl border border-slate-200 bg-[#F8FAFC]"
                 >
-                  <FileText className="w-4 h-4" />
-                  <span>Download National ID ({inspectedDoc.nationalIdFileName})</span>
-                </a>
+                  <div className="p-4 text-xs text-slate-600 flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-[#0F766E] shrink-0" />
+                    <span>
+                      Inline PDF preview is unavailable here — click <strong>Download National ID</strong> above to open it.
+                    </span>
+                  </div>
+                </object>
+              ) : decodeTextDataUrl(inspectedDoc.nationalIdDataUrl) ? (
+                <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900">
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Upload Receipt (file was larger than 185 KB, so only receipt metadata was stored)</span>
+                  </div>
+                  <pre className="text-xs text-slate-700 whitespace-pre-wrap font-sans">
+                    {decodeTextDataUrl(inspectedDoc.nationalIdDataUrl)}
+                  </pre>
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-[#F8FAFC] flex items-center gap-2 text-xs text-slate-600">
+                  <FileText className="w-4 h-4 text-[#0F766E]" />
+                  <span>Use the Download button above to view {inspectedDoc.nationalIdFileName}.</span>
+                </div>
               )}
             </div>
 
             {inspectedDoc.role === 'tutor' && inspectedDoc.cvFileName && (
-              <div className="space-y-2 pt-3 border-t border-slate-200">
-                <div className="text-xs font-semibold text-slate-800">
-                  Tutor CV ({inspectedDoc.cvFileName})
+              <div className="space-y-2.5 pt-3 border-t border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-slate-800">
+                    Tutor CV ({inspectedDoc.cvFileName})
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleDownloadDocument(inspectedDoc.cvDataUrl, inspectedDoc.cvFileName)
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>
+                      {inspectedDoc.cvDataUrl.startsWith('data:text/plain')
+                        ? 'Download Receipt (.txt)'
+                        : 'Download CV'}
+                    </span>
+                  </button>
                 </div>
-                {inspectedDoc.cvMimeType.startsWith('image/') ? (
+
+                {inspectedDoc.cvDataUrl.startsWith('data:image/') ||
+                inspectedDoc.cvMimeType.startsWith('image/') ? (
                   <img
                     src={inspectedDoc.cvDataUrl}
                     alt="Submitted Tutor CV"
                     className="max-h-72 rounded-xl border border-slate-200 object-contain bg-[#F8FAFC]"
                   />
-                ) : (
-                  <a
-                    href={inspectedDoc.cvDataUrl}
-                    download={inspectedDoc.cvFileName}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-[#0F766E] bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 transition-colors"
+                ) : cvPdfUrl ? (
+                  <object
+                    data={cvPdfUrl}
+                    type="application/pdf"
+                    className="w-full h-80 rounded-xl border border-slate-200 bg-[#F8FAFC]"
                   >
-                    <FileText className="w-4 h-4" />
-                    <span>Download / View CV ({inspectedDoc.cvFileName})</span>
-                  </a>
+                    <div className="p-4 text-xs text-slate-600 flex items-center gap-2">
+                      <FileText className="w-4 h-4 text-[#0F766E] shrink-0" />
+                      <span>
+                        Inline PDF preview is unavailable here — click <strong>Download CV</strong> above to open it.
+                      </span>
+                    </div>
+                  </object>
+                ) : decodeTextDataUrl(inspectedDoc.cvDataUrl) ? (
+                  <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900">
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>Upload Receipt (file was larger than 185 KB, so only receipt metadata was stored)</span>
+                    </div>
+                    <pre className="text-xs text-slate-700 whitespace-pre-wrap font-sans">
+                      {decodeTextDataUrl(inspectedDoc.cvDataUrl)}
+                    </pre>
+                  </div>
+                ) : (
+                  <div className="p-3.5 rounded-xl border border-slate-200 bg-[#F8FAFC] flex items-center gap-2 text-xs text-slate-600">
+                    <FileText className="w-4 h-4 text-[#0F766E]" />
+                    <span>Use the Download button above to view {inspectedDoc.cvFileName}.</span>
+                  </div>
                 )}
               </div>
             )}

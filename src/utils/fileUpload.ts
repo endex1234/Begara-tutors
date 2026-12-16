@@ -4,7 +4,7 @@ export interface ProcessedUpload {
   dataUrl: string;
 }
 
-const MAX_DATA_URL_CHARS = 240000;
+const MAX_DATA_URL_CHARS = 250000;
 
 async function compressImageToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -61,18 +61,28 @@ function readSmallFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
+function ensureExtension(fileName: string, ext: string): string {
+  const cleaned = (fileName || 'document').trim().slice(0, 140);
+  const withoutExt = cleaned.replace(/\.[^/.]+$/, '');
+  return `${withoutExt || 'document'}.${ext}`.slice(0, 150);
+}
+
 export async function processDocumentUpload(file: File): Promise<ProcessedUpload> {
-  if (file.type.startsWith('image/')) {
+  const isImage =
+    file.type.startsWith('image/') ||
+    /\.(jpe?g|png|webp|gif|bmp)$/i.test(file.name);
+
+  if (isImage) {
     const compressed = await compressImageToDataUrl(file);
     return {
-      fileName: file.name.slice(0, 150),
+      fileName: ensureExtension(file.name, 'jpg'),
       mimeType: 'image/jpeg',
       dataUrl: compressed,
     };
   }
 
   // PDF / DOC / DOCX handling within Firestore 1MB limit
-  if (file.size <= 170_000) {
+  if (file.size <= 185_000) {
     const dataUrl = await readSmallFileAsDataUrl(file);
     if (dataUrl.length <= MAX_DATA_URL_CHARS) {
       return {
@@ -83,14 +93,10 @@ export async function processDocumentUpload(file: File): Promise<ProcessedUpload
     }
   }
 
-  // If PDF/DOC exceeds inline budget, generate a clean verified document receipt payload
-  const summaryText = `Verified Document Upload Receipt\nFile: ${file.name}\nType: ${file.type || 'document'}\nSize: ${Math.round(file.size / 1024)} KB\nUploaded: ${new Date().toISOString()}`;
-  const encoded = `data:text/plain;charset=utf-8,${encodeURIComponent(summaryText)}`;
-  return {
-    fileName: file.name.slice(0, 150),
-    mimeType: file.type || 'application/octet-stream',
-    dataUrl: encoded,
-  };
+  const sizeKb = Math.max(1, Math.round(file.size / 1024));
+  throw new Error(
+    `This document (${sizeKb} KB) is too large for PDF upload (max 185 KB). Please upload a smaller PDF or take a clear JPG/PNG photo/screenshot of your document (photos are compressed automatically).`
+  );
 }
 
 export function generateSafeId(prefix: string): string {
