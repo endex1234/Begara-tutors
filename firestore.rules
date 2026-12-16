@@ -148,6 +148,21 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: PrivateFileChunk
+    function isValidFileChunk(data) {
+      return data.keys().hasAll([
+        'ownerId', 'targetId', 'kind', 'index', 'data', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'targetId', 'kind', 'index', 'data', 'createdAt'
+      ])
+      && isValidId(data.ownerId)
+      && isValidId(data.targetId)
+      && data.kind in ['nationalId', 'cv']
+      && data.index is number && data.index >= 0 && data.index <= 24
+      && data.data is string && data.data.size() >= 1 && data.data.size() <= 500000
+      && data.createdAt is timestamp;
+    }
+
     // Validation Blueprint: MatchAgreement
     function isValidMatchAgreement(data) {
       return data.keys().hasAll([
@@ -333,6 +348,34 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(docId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
+
+      // Chunked private file segments (for PDF/DOC/DOCX up to 3 MB)
+      match /fileChunks/{chunkId} {
+        allow get: if isValidId(docId) && isValidId(chunkId) && isSignedIn() && (
+          existing().ownerId == request.auth.uid || isAdmin()
+        );
+        allow list: if isValidId(docId) && isSignedIn() && (
+          existing().ownerId == request.auth.uid || isAdmin()
+        );
+
+        allow create: if isValidId(docId)
+          && isValidId(chunkId)
+          && isSignedIn()
+          && isValidFileChunk(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().targetId == docId
+          && incoming().createdAt == request.time
+          && (
+            !exists(/databases/$(database)/documents/privateDocuments/$(docId)) ||
+            get(/databases/$(database)/documents/privateDocuments/$(docId)).data.ownerId == request.auth.uid
+          );
+
+        allow update: if false;
+
+        allow delete: if isValidId(docId) && isValidId(chunkId) && isSignedIn() && (
+          existing().ownerId == request.auth.uid || isAdmin()
+        );
+      }
     }
 
     // Match Agreements collection

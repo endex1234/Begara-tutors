@@ -11,7 +11,14 @@ import {
   type GradeLevel,
   type Language,
 } from '../types';
-import { generateSafeId, processDocumentUpload, type ProcessedUpload } from '../utils/fileUpload';
+import {
+  cleanupPrivateFileChunks,
+  commitPrivateFileChunks,
+  formatFileSize,
+  generateSafeId,
+  processDocumentUpload,
+  type ProcessedUpload,
+} from '../utils/fileUpload';
 
 interface ParentApplicationFormProps {
   t: TranslationDict;
@@ -120,6 +127,8 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
       const processed = await processDocumentUpload(file);
       setNationalIdUpload(processed);
     } catch (err) {
+      setNationalIdUpload(null);
+      e.target.value = '';
       setErrorMsg(err instanceof Error ? err.message : 'Failed to process file.');
     }
   };
@@ -163,8 +172,15 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
 
     setSubmitting(true);
     const reqId = generateSafeId('req');
+    let committedChunkIds: string[] = [];
 
     try {
+      committedChunkIds = await commitPrivateFileChunks(db, {
+        ownerId: user.uid,
+        targetId: reqId,
+        uploads: [{ kind: 'nationalId', upload: nationalIdUpload }],
+      });
+
       const batch = writeBatch(db);
       const reqRef = doc(db, 'parents', reqId);
       const privRef = doc(db, 'privateDocuments', reqId);
@@ -219,6 +235,9 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
       setNationalIdUpload(null);
       onSuccess();
     } catch (err) {
+      if (committedChunkIds.length > 0) {
+        await cleanupPrivateFileChunks(db, reqId, committedChunkIds).catch(() => undefined);
+      }
       try {
         handleFirestoreError(err, OperationType.WRITE, `parents/${reqId}`);
       } catch (wrapped) {
@@ -712,7 +731,9 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
                   <Upload className="w-5 h-5 text-slate-400 mb-1.5" />
                 )}
                 <span className="text-xs font-medium text-slate-800 text-center break-all">
-                  {nationalIdUpload ? nationalIdUpload.fileName : t.nationalIdRequiredHint}
+                  {nationalIdUpload
+                    ? `${nationalIdUpload.fileName} (${formatFileSize(nationalIdUpload.originalSizeBytes)})`
+                    : t.nationalIdRequiredHint}
                 </span>
                 <input
                   type="file"

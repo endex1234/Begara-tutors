@@ -345,10 +345,13 @@ function BirhanTutorsApp() {
               <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-5">
                 <div className="space-y-2">
                   <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-                    {t.ctaBannerTitle}
+                    {t.ctaBannerTitle}{' '}
+                    <span className="text-[#0F766E]">
+                      · {TRANSLATIONS[lang === 'en' ? 'am' : 'en'].ctaBannerTitle}
+                    </span>
                   </h2>
                   <p className="text-sm sm:text-base text-slate-600">
-                    {t.ctaBannerSubtitle}
+                    {t.ctaBannerSubtitle} · {TRANSLATIONS[lang === 'en' ? 'am' : 'en'].ctaBannerSubtitle}
                   </p>
                 </div>
 
@@ -356,18 +359,28 @@ function BirhanTutorsApp() {
                   <button
                     type="button"
                     onClick={() => navigateToSection('parent-apply')}
-                    className="group inline-flex items-center gap-2.5 px-6 py-3.5 text-sm font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
+                    className="group inline-flex items-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
                   >
-                    <span>{t.heroPrimaryCta}</span>
+                    <span className="flex flex-col items-start text-left leading-tight">
+                      <span>{t.heroPrimaryCta}</span>
+                      <span className="text-[11px] font-medium text-emerald-100 mt-0.5">
+                        {TRANSLATIONS[lang === 'en' ? 'am' : 'en'].heroPrimaryCta}
+                      </span>
+                    </span>
                     <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => navigateToSection('tutor-apply')}
-                    className="group inline-flex items-center gap-2.5 px-6 py-3.5 text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
+                    className="group inline-flex items-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
                   >
-                    <span>{t.heroSecondaryCta}</span>
+                    <span className="flex flex-col items-start text-left leading-tight">
+                      <span>{t.heroSecondaryCta}</span>
+                      <span className="text-[11px] font-medium text-slate-300 mt-0.5">
+                        {TRANSLATIONS[lang === 'en' ? 'am' : 'en'].heroSecondaryCta}
+                      </span>
+                    </span>
                     <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
                   </button>
                 </div>

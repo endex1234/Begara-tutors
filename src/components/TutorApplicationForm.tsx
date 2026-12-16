@@ -10,7 +10,14 @@ import {
   VILLAGE_SUGGESTIONS,
   type Language,
 } from '../types';
-import { generateSafeId, processDocumentUpload, type ProcessedUpload } from '../utils/fileUpload';
+import {
+  cleanupPrivateFileChunks,
+  commitPrivateFileChunks,
+  formatFileSize,
+  generateSafeId,
+  processDocumentUpload,
+  type ProcessedUpload,
+} from '../utils/fileUpload';
 
 interface TutorApplicationFormProps {
   t: TranslationDict;
@@ -173,6 +180,9 @@ export const TutorApplicationForm: React.FC<TutorApplicationFormProps> = ({
       if (target === 'id') setNationalIdUpload(processed);
       else setCvUpload(processed);
     } catch (err) {
+      if (target === 'id') setNationalIdUpload(null);
+      else setCvUpload(null);
+      e.target.value = '';
       setErrorMsg(err instanceof Error ? err.message : 'Failed to process file.');
     }
   };
@@ -228,8 +238,18 @@ export const TutorApplicationForm: React.FC<TutorApplicationFormProps> = ({
 
     setSubmitting(true);
     const tutorId = generateSafeId('tut');
+    let committedChunkIds: string[] = [];
 
     try {
+      committedChunkIds = await commitPrivateFileChunks(db, {
+        ownerId: user.uid,
+        targetId: tutorId,
+        uploads: [
+          { kind: 'nationalId', upload: nationalIdUpload },
+          { kind: 'cv', upload: cvUpload },
+        ],
+      });
+
       const batch = writeBatch(db);
       const tutorRef = doc(db, 'tutors', tutorId);
       const privRef = doc(db, 'privateDocuments', tutorId);
@@ -284,6 +304,9 @@ export const TutorApplicationForm: React.FC<TutorApplicationFormProps> = ({
       setCvUpload(null);
       onSuccess();
     } catch (err) {
+      if (committedChunkIds.length > 0) {
+        await cleanupPrivateFileChunks(db, tutorId, committedChunkIds).catch(() => undefined);
+      }
       try {
         handleFirestoreError(err, OperationType.WRITE, `tutors/${tutorId}`);
       } catch (wrapped) {
@@ -904,7 +927,9 @@ export const TutorApplicationForm: React.FC<TutorApplicationFormProps> = ({
                     <Upload className="w-5 h-5 text-slate-400 mb-1.5" />
                   )}
                   <span className="text-xs font-medium text-slate-800 text-center break-all">
-                    {nationalIdUpload ? nationalIdUpload.fileName : t.nationalIdRequiredHint}
+                    {nationalIdUpload
+                      ? `${nationalIdUpload.fileName} (${formatFileSize(nationalIdUpload.originalSizeBytes)})`
+                      : t.nationalIdRequiredHint}
                   </span>
                   <input
                     type="file"
@@ -932,7 +957,9 @@ export const TutorApplicationForm: React.FC<TutorApplicationFormProps> = ({
                     <Upload className="w-5 h-5 text-slate-400 mb-1.5" />
                   )}
                   <span className="text-xs font-medium text-slate-800 text-center break-all">
-                    {cvUpload ? cvUpload.fileName : t.cvRequiredHint}
+                    {cvUpload
+                      ? `${cvUpload.fileName} (${formatFileSize(cvUpload.originalSizeBytes)})`
+                      : t.cvRequiredHint}
                   </span>
                   <input
                     type="file"

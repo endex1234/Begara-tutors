@@ -199,6 +199,20 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "createdAt"]
+    },
+    "PrivateFileChunk": {
+      "title": "PrivateFileChunk",
+      "description": "Chunked payload segment for verified private files up to 3 MB stored safely below Firestore's 1 MiB document limit.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["nationalId", "cv"] },
+        "index": { "type": "number" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 500000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "targetId", "kind", "index", "data", "createdAt"]
     }
   },
   "firestore": {
@@ -213,6 +227,10 @@
     "/privateDocuments/{docId}": {
       "schema": { "$ref": "#/entities/PrivateDocument" },
       "description": "PII-isolated National ID, CV, and contact documents."
+    },
+    "/privateDocuments/{docId}/fileChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/PrivateFileChunk" },
+      "description": "Chunked document data segments for private files up to 3 MB."
     },
     "/matchAgreements/{matchId}": {
       "schema": { "$ref": "#/entities/MatchAgreement" },

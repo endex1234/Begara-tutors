@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowRight, Globe, ShieldCheck } from 'lucide-react';
 import {
   LANGUAGE_LABELS,
+  TRANSLATIONS,
   formatGradeLabel,
   formatGradeRangeSummary,
   type TranslationDict,
@@ -31,11 +32,30 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
   const [tutorImgError, setTutorImgError] = useState(false);
   const [studentImgError, setStudentImgError] = useState(false);
 
+  const companionLang: Language = lang === 'en' ? 'am' : 'en';
+  const tCompanion = TRANSLATIONS[companionLang];
+
   const steps = [
-    { num: '01.', title: t.step1Title, desc: t.step1Desc },
-    { num: '02.', title: t.step2Title, desc: t.step2Desc },
-    { num: '03.', title: t.step3Title, desc: t.step3Desc },
-    { num: '04.', title: t.step4Title, desc: t.step4Desc },
+    {
+      num: '01.',
+      title: `${t.step1Title} · ${tCompanion.step1Title}`,
+      desc: t.step1Desc,
+    },
+    {
+      num: '02.',
+      title: `${t.step2Title} · ${tCompanion.step2Title}`,
+      desc: t.step2Desc,
+    },
+    {
+      num: '03.',
+      title: `${t.step3Title} · ${tCompanion.step3Title}`,
+      desc: t.step3Desc,
+    },
+    {
+      num: '04.',
+      title: `${t.step4Title} · ${tCompanion.step4Title}`,
+      desc: t.step4Desc,
+    },
   ];
 
   return (
@@ -51,7 +71,9 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
         <div className="flex items-center justify-between gap-4 pb-5 border-b border-slate-200/80">
           <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
             <ShieldCheck className="w-4 h-4 text-[#0F766E] shrink-0" />
-            <span className="font-semibold text-[#0F766E]">{t.brandName}</span>
+            <span className="font-semibold text-[#0F766E]">
+              {t.brandName} · {tCompanion.brandName}
+            </span>
             <span aria-hidden="true" className="text-slate-300">·</span>
             <span>KG 1 – {formatGradeLabel('Grade 12', lang)}</span>
           </div>
@@ -80,46 +102,62 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
         {/* 2-Column Hero Split */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 pt-9 lg:pt-12 items-center">
           <div className="lg:col-span-7 flex flex-col justify-between gap-8">
-            <div className="space-y-5">
-              <h1 className="font-display text-[clamp(2.4rem,4.6vw,3.85rem)] font-bold tracking-tight text-slate-900 leading-[1.06] text-balance">
-                {t.heroTitle}
-              </h1>
+            <div className="space-y-4">
+              <div className="space-y-2.5">
+                <h1 className="font-display text-[clamp(2.25rem,4.3vw,3.6rem)] font-bold tracking-tight text-slate-900 leading-[1.08] text-balance">
+                  {t.heroTitle}
+                </h1>
+                <p className="font-display text-lg sm:text-2xl font-semibold text-[#0F766E] leading-snug text-balance">
+                  {tCompanion.heroTitle}
+                </p>
+              </div>
 
-              <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-xl">
+              <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl">
                 {t.heroSubtitle}
               </p>
 
-              {/* Two Role Entry Action Buttons */}
+              {/* Two Bilingual Role Entry Action Buttons */}
               <div className="flex flex-wrap items-center gap-3.5 pt-2">
                 <button
                   type="button"
                   onClick={onGoParentForm}
-                  className="group inline-flex items-center gap-2.5 px-6 py-3.5 text-sm font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
+                  className="group inline-flex items-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
                 >
-                  <span>{t.heroPrimaryCta}</span>
+                  <span className="flex flex-col items-start text-left leading-tight">
+                    <span>{t.heroPrimaryCta}</span>
+                    <span className="text-[11px] font-medium text-emerald-100 mt-0.5">
+                      {tCompanion.heroPrimaryCta}
+                    </span>
+                  </span>
                   <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
                 </button>
 
                 <button
                   type="button"
                   onClick={onGoTutorForm}
-                  className="group inline-flex items-center gap-2.5 px-6 py-3.5 text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
+                  className="group inline-flex items-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
                 >
-                  <span>{t.heroSecondaryCta}</span>
+                  <span className="flex flex-col items-start text-left leading-tight">
+                    <span>{t.heroSecondaryCta}</span>
+                    <span className="text-[11px] font-medium text-slate-300 mt-0.5">
+                      {tCompanion.heroSecondaryCta}
+                    </span>
+                  </span>
                   <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
                 </button>
               </div>
             </div>
 
-            <p className="pt-5 border-t border-slate-200/80 text-xs sm:text-sm text-slate-500 max-w-xl">
-              {t.heroPolicyNote}
-            </p>
+            <div className="pt-5 border-t border-slate-200/80 text-xs sm:text-sm text-slate-500 max-w-xl space-y-1">
+              <p>{t.heroPolicyNote}</p>
+              <p className="text-slate-400">{tCompanion.heroPolicyNote}</p>
+            </div>
           </div>
 
           {/* Right Column: Live Sample Tutor Profile + Sample Early Learner Profile */}
           <div className="lg:col-span-5 flex flex-col gap-3.5">
             <div className="text-xs font-semibold text-slate-500">
-              {t.featuredShowcaseTitle}
+              {t.featuredShowcaseTitle} · {tCompanion.featuredShowcaseTitle}
             </div>
 
             <div className="flex flex-col gap-4">
@@ -141,10 +179,10 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                   )}
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-[#0F766E]">
-                        {t.sampleTutorLabel}
+                      <span className="text-xs font-semibold text-[#0F766E] truncate">
+                        {t.sampleTutorLabel} · {tCompanion.sampleTutorLabel}
                       </span>
-                      <span className="font-mono-nums text-xs sm:text-sm font-bold text-slate-900">
+                      <span className="font-mono-nums text-xs sm:text-sm font-bold text-slate-900 shrink-0">
                         {SAMPLE_TUTOR.hourlyRateMin}–{SAMPLE_TUTOR.hourlyRateMax} {t.perHour}
                       </span>
                     </div>
@@ -167,7 +205,9 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                     onClick={onOpenSampleTutor}
                     className="inline-flex items-center gap-1 font-semibold text-slate-900 hover:text-[#0F766E] transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>{t.viewDetails}</span>
+                    <span>
+                      {t.viewDetails} / {tCompanion.viewDetails}
+                    </span>
                     <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
                   </button>
                 </div>
@@ -191,10 +231,10 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                   )}
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-amber-800">
-                        {t.babyStudentTag}
+                      <span className="text-xs font-semibold text-amber-800 truncate">
+                        {t.babyStudentTag} · {tCompanion.babyStudentTag}
                       </span>
-                      <span className="font-mono-nums text-xs sm:text-sm font-bold text-slate-900">
+                      <span className="font-mono-nums text-xs sm:text-sm font-bold text-slate-900 shrink-0">
                         {SAMPLE_BABY_STUDENT_REQUEST.budgetMin}–{SAMPLE_BABY_STUDENT_REQUEST.budgetMax}{' '}
                         {t.perHour}
                       </span>
@@ -217,7 +257,9 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                     onClick={onOpenSampleStudent}
                     className="inline-flex items-center gap-1 font-semibold text-slate-900 hover:text-[#0F766E] transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>{t.viewDetails}</span>
+                    <span>
+                      {t.viewDetails} / {tCompanion.viewDetails}
+                    </span>
                     <ArrowRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
                   </button>
                 </div>
@@ -237,7 +279,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                 }`}
               >
                 <div className="flex items-baseline gap-2">
-                  <span className="font-mono-nums text-xs font-semibold text-[#0F766E]">
+                  <span className="font-mono-nums text-xs font-semibold text-[#0F766E] shrink-0">
                     {step.num}
                   </span>
                   <h3 className="text-sm font-semibold text-slate-900">{step.title}</h3>

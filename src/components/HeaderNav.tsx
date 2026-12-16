@@ -62,7 +62,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
           onClick={handleBrandClick}
           className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 hover:text-[#0F766E] transition-colors text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0F766E] rounded-sm"
         >
-          {t.brandName}
+          Birhan Tutors · ብርሃን ቲውተርስ
         </button>
 
         {/* Zone 2: 5 concise single-line nav links */}

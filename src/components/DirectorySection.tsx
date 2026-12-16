@@ -9,7 +9,12 @@ import {
   Search,
   UserCheck,
 } from 'lucide-react';
-import { formatGradeLabel, formatGradeRangeSummary, type TranslationDict } from '../i18n/translations';
+import {
+  TRANSLATIONS,
+  formatGradeLabel,
+  formatGradeRangeSummary,
+  type TranslationDict,
+} from '../i18n/translations';
 import {
   GRADE_LEVELS,
   SUBJECT_OPTIONS,
@@ -149,12 +154,15 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Header & Segmented Switch */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-7">
-          <div className="space-y-1.5 max-w-xl">
+          <div className="space-y-1.5 max-w-2xl">
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-              {t.directoryTitle}
+              {t.directoryTitle}{' '}
+              <span className="text-[#0F766E] font-semibold">
+                · {TRANSLATIONS[lang === 'en' ? 'am' : 'en'].directoryTitle}
+              </span>
             </h2>
             <p className="text-sm sm:text-base text-slate-600">
-              {t.directorySubtitle}
+              {t.directorySubtitle} · {TRANSLATIONS[lang === 'en' ? 'am' : 'en'].directorySubtitle}
             </p>
           </div>
 
@@ -162,25 +170,25 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
             <button
               type="button"
               onClick={() => onChangeTab('tutors')}
-              className={`px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all whitespace-nowrap shrink-0 ${
+              className={`px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all whitespace-nowrap shrink-0 ${
                 activeTab === 'tutors'
                   ? 'bg-white text-slate-900 shadow-xs font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {t.tabTutors}{' '}
+              {t.tabTutors} · {TRANSLATIONS[lang === 'en' ? 'am' : 'en'].tabTutors}{' '}
               <span className="font-mono-nums text-slate-500 ml-1">({filteredTutors.length})</span>
             </button>
             <button
               type="button"
               onClick={() => onChangeTab('parents')}
-              className={`px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all whitespace-nowrap shrink-0 ${
+              className={`px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all whitespace-nowrap shrink-0 ${
                 activeTab === 'parents'
                   ? 'bg-white text-slate-900 shadow-xs font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {t.tabParents}{' '}
+              {t.tabParents} · {TRANSLATIONS[lang === 'en' ? 'am' : 'en'].tabParents}{' '}
               <span className="font-mono-nums text-slate-500 ml-1">({filteredParents.length})</span>
             </button>
           </div>

@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -154,6 +164,12 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
       downloadName = `${stem}.webp`;
     } else if (actualMime === 'application/pdf') {
       downloadName = `${stem}.pdf`;
+    } else if (actualMime === 'application/msword') {
+      downloadName = `${stem}.doc`;
+    } else if (
+      actualMime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    ) {
+      downloadName = `${stem}.docx`;
     } else if (actualMime.startsWith('text/plain')) {
       downloadName = `${stem}.txt`;
     }
@@ -231,11 +247,60 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
     setFeedback(null);
     try {
       const snap = await getDoc(doc(db, 'privateDocuments', targetId));
-      if (snap.exists()) {
-        setInspectedDoc({ id: snap.id, ...(snap.data() as Omit<PrivateDocument, 'id'>) });
-      } else {
+      if (!snap.exists()) {
         setFeedback('No private National ID / CV document found for this entry.');
+        return;
       }
+
+      const rawDoc = snap.data() as Omit<PrivateDocument, 'id'>;
+      const needsChunks =
+        rawDoc.nationalIdDataUrl.startsWith('chunked://') ||
+        Boolean(rawDoc.cvDataUrl && rawDoc.cvDataUrl.startsWith('chunked://'));
+
+      if (!needsChunks) {
+        setInspectedDoc({ id: snap.id, ...rawDoc });
+        return;
+      }
+
+      const chunkSnap = await getDocs(
+        query(collection(db, 'privateDocuments', targetId, 'fileChunks'), limit(50))
+      );
+      const idChunks: Array<{ index: number; data: string }> = [];
+      const cvChunks: Array<{ index: number; data: string }> = [];
+
+      chunkSnap.forEach((docSnap) => {
+        const chunk = docSnap.data() as {
+          kind?: string;
+          index?: number;
+          data?: string;
+        };
+        if (typeof chunk.data !== 'string' || typeof chunk.index !== 'number') return;
+        if (chunk.kind === 'nationalId') {
+          idChunks.push({ index: chunk.index, data: chunk.data });
+        } else if (chunk.kind === 'cv') {
+          cvChunks.push({ index: chunk.index, data: chunk.data });
+        }
+      });
+
+      const reassemble = (
+        currentUrl: string,
+        chunks: Array<{ index: number; data: string }>
+      ) => {
+        if (!currentUrl.startsWith('chunked://') || chunks.length === 0) {
+          return currentUrl;
+        }
+        return chunks
+          .sort((a, b) => a.index - b.index)
+          .map((item) => item.data)
+          .join('');
+      };
+
+      setInspectedDoc({
+        id: snap.id,
+        ...rawDoc,
+        nationalIdDataUrl: reassemble(rawDoc.nationalIdDataUrl, idChunks),
+        cvDataUrl: reassemble(rawDoc.cvDataUrl, cvChunks),
+      });
     } catch (err) {
       handleFirestoreError(err, OperationType.GET, `privateDocuments/${targetId}`);
     } finally {
