@@ -38,8 +38,8 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
     { id: 'directory', label: t.navBrowse },
     { id: 'parent-apply', label: t.navParentApply },
     { id: 'tutor-apply', label: t.navTutorApply },
-    { id: 'agreements', label: t.navAgreements },
     { id: 'messages', label: t.navMessages },
+    { id: 'agreements', label: t.navAgreements },
     { id: 'admin', label: t.navAdmin },
   ];
 

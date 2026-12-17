@@ -141,7 +141,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     navParentApply: 'Parent Need',
     navTutorApply: 'Tutor Apply',
     navAgreements: 'Agreements',
-    navMessages: 'Messages',
+    navMessages: 'MESSAGE ME',
     navAdmin: 'Admin Review',
     signIn: 'Sign In',
     signOut: 'Sign Out',

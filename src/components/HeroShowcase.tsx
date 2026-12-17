@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Globe, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Globe, MessageSquare, ShieldCheck } from 'lucide-react';
 import {
   LANGUAGE_LABELS,
   TRANSLATIONS,
@@ -15,6 +15,7 @@ interface HeroShowcaseProps {
   t: TranslationDict;
   onGoParentForm: () => void;
   onGoTutorForm: () => void;
+  onGoMessages: () => void;
   onOpenSampleTutor: () => void;
   onOpenSampleStudent: () => void;
 }
@@ -25,6 +26,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
   t,
   onGoParentForm,
   onGoTutorForm,
+  onGoMessages,
   onOpenSampleTutor,
   onOpenSampleStudent,
 }) => {
@@ -141,6 +143,21 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                     <span>{t.heroSecondaryCta}</span>
                     <span className="text-[11px] font-medium text-slate-300 mt-0.5">
                       {tCompanion.heroSecondaryCta}
+                    </span>
+                  </span>
+                  <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onGoMessages}
+                  className="group inline-flex items-center gap-3 px-5 py-3 text-sm font-semibold text-[#0F766E] bg-white border border-[#0F766E]/40 rounded-xl hover:bg-emerald-50 hover:border-[#0F766E] transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
+                >
+                  <MessageSquare className="w-4 h-4 text-[#0F766E] shrink-0" />
+                  <span className="flex flex-col items-start text-left leading-tight">
+                    <span>MESSAGE ME</span>
+                    <span className="text-[11px] font-medium text-slate-600 mt-0.5">
+                      {lang === 'en' ? tCompanion.navMessages : t.navMessages}
                     </span>
                   </span>
                   <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />

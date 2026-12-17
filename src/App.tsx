@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, Phone, Send } from 'lucide-react';
+import { ArrowRight, MessageSquare, Phone, Send } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import {
@@ -326,6 +326,7 @@ function BirhanTutorsApp() {
               t={t}
               onGoParentForm={() => navigateToSection('parent-apply')}
               onGoTutorForm={() => navigateToSection('tutor-apply')}
+              onGoMessages={() => navigateToSection('messages')}
               onOpenSampleTutor={() => {
                 setDirectoryTab('tutors');
                 navigateToSection('directory', true);
@@ -387,6 +388,21 @@ function BirhanTutorsApp() {
                       <span>{t.heroSecondaryCta}</span>
                       <span className="text-[11px] font-medium text-slate-300 mt-0.5">
                         {TRANSLATIONS[lang === 'en' ? 'am' : 'en'].heroSecondaryCta}
+                      </span>
+                    </span>
+                    <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateToSection('messages')}
+                    className="group inline-flex items-center gap-3 px-5 py-3 text-sm font-semibold text-[#0F766E] bg-white border border-[#0F766E]/40 rounded-xl hover:bg-emerald-50 hover:border-[#0F766E] transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
+                  >
+                    <MessageSquare className="w-4 h-4 text-[#0F766E] shrink-0" />
+                    <span className="flex flex-col items-start text-left leading-tight">
+                      <span>MESSAGE ME</span>
+                      <span className="text-[11px] font-medium text-slate-600 mt-0.5">
+                        {lang === 'en' ? TRANSLATIONS.am.navMessages : t.navMessages}
                       </span>
                     </span>
                     <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
