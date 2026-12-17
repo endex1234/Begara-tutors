@@ -6,11 +6,13 @@ import {
   Clock,
   Download,
   MessageSquare,
+  Pencil,
   Printer,
   ShieldAlert,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
-import { db } from '../firebase';
+import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from '../firebase';
 import { formatGradeLabel, type TranslationDict } from '../i18n/translations';
 import type { ChatTarget, Language, MatchAgreement, ParentRequest, TutorProfile } from '../types';
 import { fetchAndDownloadPrivateFile } from '../utils/fileUpload';
@@ -23,6 +25,7 @@ interface AgreementsSectionProps {
   myTutorProfiles: TutorProfile[];
   myMatches: MatchAgreement[];
   onSignIn: () => void;
+  onRefresh?: () => void;
   onOpenChat?: (target: ChatTarget) => void;
   onBack?: () => void;
 }
@@ -35,12 +38,45 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
   myTutorProfiles,
   myMatches,
   onSignIn,
+  onRefresh,
   onOpenChat,
   onBack,
 }) => {
   const [printableMatch, setPrintableMatch] = useState<MatchAgreement | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [downloadMsg, setDownloadMsg] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
+  const [editingBioId, setEditingBioId] = useState<string | null>(null);
+  const [bioDraft, setBioDraft] = useState('');
+  const [savingBio, setSavingBio] = useState(false);
+
+  const handleStartEditBio = (tut: TutorProfile) => {
+    setEditingBioId(tut.id);
+    setBioDraft(tut.bio || '');
+    setDownloadMsg(null);
+  };
+
+  const handleSaveBio = async (tut: TutorProfile) => {
+    const trimmed = bioDraft.trim();
+    if (trimmed.length < 10 || trimmed.length > 800) {
+      setDownloadMsg({ type: 'error', text: t.bioLengthError });
+      return;
+    }
+    setSavingBio(true);
+    setDownloadMsg(null);
+    try {
+      await updateDoc(doc(db, 'tutors', tut.id), {
+        bio: trimmed,
+        updatedAt: serverTimestamp(),
+      });
+      setEditingBioId(null);
+      setDownloadMsg({ type: 'info', text: t.bioUpdatedMsg });
+      onRefresh?.();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `tutors/${tut.id}`);
+    } finally {
+      setSavingBio(false);
+    }
+  };
 
   const handleOwnFileDownload = async (targetId: string, kind: 'nationalId' | 'cv') => {
     if (!user) return;
@@ -137,8 +173,18 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
         ) : (
           <div className="space-y-10">
             {downloadMsg && (
-              <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-xs text-red-900">
-                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <div
+                className={`p-3.5 rounded-xl border flex items-start gap-2.5 text-xs ${
+                  downloadMsg.type === 'error'
+                    ? 'bg-red-50 border-red-200 text-red-900'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                }`}
+              >
+                {downloadMsg.type === 'error' ? (
+                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4 text-[#0F766E] shrink-0 mt-0.5" />
+                )}
                 <span>{downloadMsg.text}</span>
               </div>
             )}
@@ -213,63 +259,112 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                 ) : (
                   <div className="divide-y divide-slate-100">
                     {myTutorProfiles.map((tut) => (
-                      <div key={tut.id} className="py-3.5 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          {tut.profilePhotoDataUrl ? (
-                            <img
-                              src={tut.profilePhotoDataUrl}
-                              alt={tut.fullName}
-                              className="w-11 h-11 rounded-xl object-cover object-top ring-1 ring-slate-200 shrink-0"
-                            />
-                          ) : (
-                            <div className="w-11 h-11 rounded-xl bg-slate-100 ring-1 ring-slate-200 flex items-center justify-center text-xs font-bold text-slate-700 shrink-0">
-                              {tut.fullName.slice(0, 2).toUpperCase()}
+                      <div key={tut.id} className="py-3.5 first:pt-0 last:pb-0 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            {tut.profilePhotoDataUrl ? (
+                              <img
+                                src={tut.profilePhotoDataUrl}
+                                alt={tut.fullName}
+                                className="w-11 h-11 rounded-xl object-cover object-top ring-1 ring-slate-200 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-11 h-11 rounded-xl bg-slate-100 ring-1 ring-slate-200 flex items-center justify-center text-xs font-bold text-slate-700 shrink-0">
+                                {tut.fullName.slice(0, 2).toUpperCase()}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-900 truncate">{tut.fullName}</p>
+                              <p className="text-xs text-slate-600 mt-0.5">
+                                {tut.villagesCovered.slice(0, 2).join(', ')} ·{' '}
+                                <span className="font-mono-nums">
+                                  {tut.hourlyRateMin}–{tut.hourlyRateMax} {t.perHour}
+                                </span>
+                              </p>
+                              <p className="text-xs text-slate-500 truncate mt-0.5">
+                                {tut.languagesSpoken.join(' · ')}
+                              </p>
                             </div>
-                          )}
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold text-slate-900 truncate">{tut.fullName}</p>
-                            <p className="text-xs text-slate-600 mt-0.5">
-                              {tut.villagesCovered.slice(0, 2).join(', ')} ·{' '}
-                              <span className="font-mono-nums">
-                                {tut.hourlyRateMin}–{tut.hourlyRateMax} {t.perHour}
-                              </span>
-                            </p>
-                            <p className="text-xs text-slate-500 truncate mt-0.5">
-                              {tut.languagesSpoken.join(' · ')}
-                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <span
+                              className={`text-xs font-semibold whitespace-nowrap ${
+                                tut.status === 'approved' ? 'text-[#0F766E]' : 'text-amber-700'
+                              }`}
+                            >
+                              {tut.status === 'approved' ? t.statusApproved : t.statusPendingReview}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditBio(tut)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition-colors"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>{t.editBioBtn}</span>
+                            </button>
+                            {tut.hasNationalId && (
+                              <button
+                                type="button"
+                                disabled={downloadingKey === `${tut.id}_nationalId`}
+                                onClick={() => handleOwnFileDownload(tut.id, 'nationalId')}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-lg hover:bg-slate-100 disabled:opacity-50 transition-colors"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>{t.downloadIdBtn}</span>
+                              </button>
+                            )}
+                            {tut.hasCv && (
+                              <button
+                                type="button"
+                                disabled={downloadingKey === `${tut.id}_cv`}
+                                onClick={() => handleOwnFileDownload(tut.id, 'cv')}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-lg hover:bg-slate-100 disabled:opacity-50 transition-colors"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>{t.downloadCvBtn}</span>
+                              </button>
+                            )}
                           </div>
                         </div>
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          <span
-                            className={`text-xs font-semibold whitespace-nowrap ${
-                              tut.status === 'approved' ? 'text-[#0F766E]' : 'text-amber-700'
-                            }`}
-                          >
-                            {tut.status === 'approved' ? t.statusApproved : t.statusPendingReview}
-                          </span>
-                          {tut.hasNationalId && (
-                            <button
-                              type="button"
-                              disabled={downloadingKey === `${tut.id}_nationalId`}
-                              onClick={() => handleOwnFileDownload(tut.id, 'nationalId')}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-lg hover:bg-slate-100 disabled:opacity-50 transition-colors"
-                            >
-                              <Download className="w-3 h-3" />
-                              <span>{t.downloadIdBtn}</span>
-                            </button>
-                          )}
-                          {tut.hasCv && (
-                            <button
-                              type="button"
-                              disabled={downloadingKey === `${tut.id}_cv`}
-                              onClick={() => handleOwnFileDownload(tut.id, 'cv')}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-lg hover:bg-slate-100 disabled:opacity-50 transition-colors"
-                            >
-                              <Download className="w-3 h-3" />
-                              <span>{t.downloadCvBtn}</span>
-                            </button>
-                          )}
-                        </div>
+
+                        {editingBioId === tut.id ? (
+                          <div className="p-3 bg-[#F8FAFC] border border-slate-200 rounded-xl space-y-2">
+                            <textarea
+                              rows={3}
+                              minLength={10}
+                              maxLength={800}
+                              value={bioDraft}
+                              onChange={(e) => setBioDraft(e.target.value)}
+                              className="w-full px-3 py-2 text-xs text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                            />
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] text-slate-500 font-mono-nums">
+                                {bioDraft.trim().length}/800
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingBioId(null)}
+                                  className="px-3 py-1 text-[11px] font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-100"
+                                >
+                                  {t.chatCancelBtn}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={savingBio}
+                                  onClick={() => handleSaveBio(tut)}
+                                  className="px-3 py-1 text-[11px] font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] disabled:opacity-50"
+                                >
+                                  {savingBio ? t.submitting : t.saveBioBtn}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-600 leading-relaxed pl-14">
+                            {tut.bio}
+                          </p>
+                        )}
                       </div>
                     ))}
                   </div>

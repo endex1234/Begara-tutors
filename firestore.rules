@@ -250,6 +250,48 @@ service cloud.firestore {
       && data.createdAt is timestamp;
     }
 
+    // Validation Blueprint: StudyMaterial
+    function isValidStudyMaterial(data) {
+      return data.keys().hasAll([
+        'ownerId', 'title', 'gradeLevel', 'subject', 'chapterLabel',
+        'language', 'summaryNotes', 'fileName', 'mimeType', 'fileDataUrl',
+        'hasFile', 'published', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'title', 'gradeLevel', 'subject', 'chapterLabel',
+        'language', 'summaryNotes', 'fileName', 'mimeType', 'fileDataUrl',
+        'hasFile', 'published', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+      && isValidGrade(data.gradeLevel)
+      && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+      && data.chapterLabel is string && data.chapterLabel.size() >= 1 && data.chapterLabel.size() <= 80
+      && isValidLanguage(data.language)
+      && data.summaryNotes is string && data.summaryNotes.size() <= 8000
+      && data.fileName is string && data.fileName.size() <= 160
+      && data.mimeType is string && data.mimeType.size() <= 80
+      && data.fileDataUrl is string && data.fileDataUrl.size() <= 260000
+      && data.hasFile is bool
+      && data.published is bool
+      && (data.hasFile || data.summaryNotes.size() >= 10)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: StudyFileChunk
+    function isValidStudyFileChunk(data) {
+      return data.keys().hasAll([
+        'ownerId', 'materialId', 'index', 'data', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'materialId', 'index', 'data', 'createdAt'
+      ])
+      && isValidId(data.ownerId)
+      && isValidId(data.materialId)
+      && data.index is number && data.index >= 0 && data.index <= 24
+      && data.data is string && data.data.size() >= 1 && data.data.size() <= 500000
+      && data.createdAt is timestamp;
+    }
+
     // Admins collection
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isSignedIn() && request.auth.uid == adminId && isAdmin();
@@ -344,7 +386,7 @@ service cloud.firestore {
             && incoming().cvVerified == existing().cvVerified
             && incoming().hasNationalId == existing().hasNationalId
             && incoming().hasCv == existing().hasCv
-            && incoming().status in ['pending_review', 'paused']
+            && incoming().status in ['pending_review', 'approved', 'paused']
             && (incoming().status == existing().status || (existing().status == 'approved' && incoming().status == 'paused'))
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'fullName', 'bio', 'gradesTaught', 'subjects', 'villagesCovered',
@@ -581,6 +623,57 @@ service cloud.firestore {
 
       match /messages/{messageId} {
         allow read, write: if false;
+      }
+    }
+
+    // Learn Online Study Materials (Ethiopian curriculum chapters & notes)
+    match /studyMaterials/{materialId} {
+      allow get: if isValidId(materialId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+
+      allow create: if isValidId(materialId)
+        && isAdmin()
+        && isValidStudyMaterial(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(materialId)
+        && isAdmin()
+        && isValidStudyMaterial(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(materialId) && isAdmin();
+
+      match /fileChunks/{chunkId} {
+        allow get: if isValidId(materialId) && isValidId(chunkId) && (
+          isAdmin() ||
+          (
+            exists(/databases/$(database)/documents/studyMaterials/$(materialId)) &&
+            get(/databases/$(database)/documents/studyMaterials/$(materialId)).data.published == true
+          )
+        );
+        allow list: if isValidId(materialId) && (
+          isAdmin() ||
+          (
+            exists(/databases/$(database)/documents/studyMaterials/$(materialId)) &&
+            get(/databases/$(database)/documents/studyMaterials/$(materialId)).data.published == true
+          )
+        );
+
+        allow create: if isValidId(materialId)
+          && isValidId(chunkId)
+          && isAdmin()
+          && isValidStudyFileChunk(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().materialId == materialId
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+
+        allow delete: if isValidId(materialId) && isValidId(chunkId) && isAdmin();
       }
     }
 

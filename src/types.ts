@@ -190,6 +190,26 @@ export type ChatTarget = {
   userRole?: 'parent' | 'tutor' | 'user';
 };
 
+export type StudyMode = 'notes' | 'questions' | 'answers' | 'qa';
+
+export interface StudyMaterial {
+  id: string;
+  ownerId: string;
+  title: string;
+  gradeLevel: GradeLevel;
+  subject: string;
+  chapterLabel: string;
+  language: Language;
+  summaryNotes: string;
+  fileName: string;
+  mimeType: string;
+  fileDataUrl: string;
+  hasFile: boolean;
+  published: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export const SAMPLE_TUTOR: TutorProfile = {
   id: 'sample_tutor_endalamaw',
   ownerId: 'sample_owner_tutor',

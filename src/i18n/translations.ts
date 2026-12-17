@@ -14,6 +14,7 @@ export interface TranslationDict {
   navTutorApply: string;
   navAgreements: string;
   navMessages: string;
+  navLearnOnline: string;
   navAdmin: string;
   signIn: string;
   signOut: string;
@@ -174,6 +175,46 @@ export interface TranslationDict {
   installBrowserHint: string;
   installGotItBtn: string;
   offlineBanner: string;
+  editBioBtn: string;
+  saveBioBtn: string;
+  bioUpdatedMsg: string;
+  bioLengthError: string;
+  learnTitle: string;
+  learnSubtitle: string;
+  learnUploadBtn: string;
+  learnChapterTitleLabel: string;
+  learnUnitLabel: string;
+  learnTextbookFileLabel: string;
+  learnSummaryNotesLabel: string;
+  learnSaveChapterBtn: string;
+  learnUploadSuccess: string;
+  learnLibraryTitle: string;
+  learnSearchPlaceholder: string;
+  learnEmptyLibrary: string;
+  learnEmptyHint: string;
+  learnStudyWithBotBtn: string;
+  learnSelectedBadge: string;
+  learnBotTitle: string;
+  learnBotSubtitle: string;
+  learnTopicLabel: string;
+  learnLocalFileLabel: string;
+  learnPasteExcerptLabel: string;
+  learnTabNotes: string;
+  learnTabQuestions: string;
+  learnTabAnswers: string;
+  learnTabQa: string;
+  learnQaPlaceholder: string;
+  learnAnswersPlaceholder: string;
+  learnOptionalFocusPlaceholder: string;
+  learnGenerateNotesBtn: string;
+  learnGenerateQuestionsBtn: string;
+  learnGenerateAnswersBtn: string;
+  learnAskBtn: string;
+  learnGenerating: string;
+  learnShowAnswersForQuizBtn: string;
+  learnReadyTitle: string;
+  learnReadyHint: string;
+  learnPromptRequired: string;
 }
 
 export const TRANSLATIONS: Record<Language, TranslationDict> = {
@@ -184,6 +225,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     navTutorApply: 'Tutor Apply',
     navAgreements: 'Agreements',
     navMessages: 'MESSAGE ME',
+    navLearnOnline: 'Learn Online',
     navAdmin: 'Admin Review',
     signIn: 'Sign In',
     signOut: 'Sign Out',
@@ -344,6 +386,46 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     installBrowserHint: 'Open this page directly in Chrome, Edge, or Android browser and click the Install icon in the address bar or browser menu ("Install app" / "Add to Home screen").',
     installGotItBtn: 'Got it',
     offlineBanner: 'You are offline — showing cached content',
+    editBioBtn: 'Edit Bio',
+    saveBioBtn: 'Save Bio',
+    bioUpdatedMsg: 'Tutor bio updated successfully.',
+    bioLengthError: 'Bio must be between 10 and 800 characters.',
+    learnTitle: 'Learn Online — Ethiopian Textbooks & AI Study Bot',
+    learnSubtitle: 'Browse uploaded Ethiopian curriculum chapters (KG 1–G12) or attach any textbook page/PDF to generate Study Notes, Practice Questions, and Step-by-Step Answers.',
+    learnUploadBtn: 'Upload Textbook Chapter',
+    learnChapterTitleLabel: 'Chapter / Lesson Title',
+    learnUnitLabel: 'Unit / Chapter',
+    learnTextbookFileLabel: 'Textbook Chapter PDF or Page Image (Optional, up to 3 MB)',
+    learnSummaryNotesLabel: 'Chapter Text / Summary Notes',
+    learnSaveChapterBtn: 'Publish Chapter',
+    learnUploadSuccess: 'Textbook chapter published to Learn Online.',
+    learnLibraryTitle: 'Ethiopian Textbook Library',
+    learnSearchPlaceholder: 'Search chapter, subject, or grade...',
+    learnEmptyLibrary: 'No uploaded textbook chapters match this filter yet.',
+    learnEmptyHint: 'You can still choose any Grade & Subject on the right, paste notes, or attach a textbook PDF/page image (up to 3 MB) to study with the AI Bot.',
+    learnStudyWithBotBtn: 'Study with AI Bot',
+    learnSelectedBadge: 'Selected for Study',
+    learnBotTitle: 'AI Study Bot — Notes, Questions & Answers',
+    learnBotSubtitle: 'Choose a mode below to generate notes, test yourself with practice questions, or inspect step-by-step answers.',
+    learnTopicLabel: 'Topic / Chapter Name',
+    learnLocalFileLabel: 'Quick Study PDF / Page Photo (Session Only)',
+    learnPasteExcerptLabel: 'Paste Textbook Notes / Problem',
+    learnTabNotes: 'Notes',
+    learnTabQuestions: 'Questions',
+    learnTabAnswers: 'Answers',
+    learnTabQa: 'Ask Bot',
+    learnQaPlaceholder: 'Ask any question about this chapter or homework problem...',
+    learnAnswersPlaceholder: 'Paste a specific question to solve (or leave blank to answer the quiz)...',
+    learnOptionalFocusPlaceholder: 'Optional focus (e.g. Focus on word problems or Amharic examples)...',
+    learnGenerateNotesBtn: 'Generate Notes',
+    learnGenerateQuestionsBtn: 'Generate Questions',
+    learnGenerateAnswersBtn: 'Get Answers',
+    learnAskBtn: 'Ask AI Bot',
+    learnGenerating: 'Preparing study guide...',
+    learnShowAnswersForQuizBtn: 'Show Step-by-Step Answers',
+    learnReadyTitle: 'Ready to study any Ethiopian curriculum topic',
+    learnReadyHint: 'Select an uploaded chapter on the left or pick a grade & topic above, then click Notes, Questions, Answers, or Ask Bot.',
+    learnPromptRequired: 'Please enter a question for the AI Study Bot.',
   },
 
   am: {
@@ -353,6 +435,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     navTutorApply: 'የመምህር ማመልከቻ',
     navAgreements: 'ስምምነቶች',
     navMessages: 'መልዕክቶች',
+    navLearnOnline: 'በመስመር ይማሩ',
     navAdmin: 'የአስተዳዳሪ ማጽደቂያ',
     signIn: 'ይግቡ',
     signOut: 'ይውጡ',
@@ -513,6 +596,46 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     installBrowserHint: 'ይህን ገጽ በChrome፣ Edge ወይም Android ብራውዘር ከፍተው በአድራሻ መስመሩ ወይም በሜኑው ውስጥ "Install app" / "Add to Home screen" የሚለውን ይጫኑ።',
     installGotItBtn: 'ገባኝ',
     offlineBanner: 'ኢንተርኔት የለም — የተቀመጠ መረጃ እያሳየ ነው',
+    editBioBtn: 'መግለጫ አስተካክል',
+    saveBioBtn: 'መግለጫ አስቀምጥ',
+    bioUpdatedMsg: 'የመምህሩ መግለጫ በተሳካ ሁኔታ ተቀይሯል።',
+    bioLengthError: 'መግለጫው ከ10 እስከ 800 ፊደላት መሆን አለበት።',
+    learnTitle: 'በመስመር ላይ ይማሩ — የኢትዮጵያ መማሪያ መጻሕፍት እና የAI ጥናት ቦት',
+    learnSubtitle: 'የተጫኑ የኢትዮጵያ ሥርዓተ ትምህርት ምዕራፎችን (KG 1–12ኛ) ይመልከቱ ወይም PDF/ገጽ በመጫን ማስታወሻ፣ ጥያቄ እና መልስ ያግኙ።',
+    learnUploadBtn: 'የመጽሐፍ ምዕራፍ ጫን',
+    learnChapterTitleLabel: 'የምዕራፍ / የትምህርት ርዕስ',
+    learnUnitLabel: 'ምዕራፍ / ክፍል',
+    learnTextbookFileLabel: 'የመጽሐፍ PDF ወይም ፎቶ (አማራጭ፣ እስከ 3 MB)',
+    learnSummaryNotesLabel: 'የምዕራፉ ጽሑፍ / ማስታወሻ',
+    learnSaveChapterBtn: 'ምዕራፉን አትም',
+    learnUploadSuccess: 'የመጽሐፍ ምዕራፍ በተሳካ ሁኔታ ተጭኗል።',
+    learnLibraryTitle: 'የመማሪያ መጻሕፍት ማውጫ',
+    learnSearchPlaceholder: 'በምዕራፍ፣ ትምህርት ወይም ክፍል ይፈልጉ...',
+    learnEmptyLibrary: 'በዚህ ማጣሪያ የተገኘ የተጫነ ምዕራፍ የለም።',
+    learnEmptyHint: 'በቀኝ በኩል ክፍል እና ትምህርት በመምረጥ ወይም የመጽሐፍ ገጽ (እስከ 3 MB) በማያያዝ ከAI ቦቱ ጋር መማር ይችላሉ።',
+    learnStudyWithBotBtn: 'ከAI ቦት ጋር አጥና',
+    learnSelectedBadge: 'ለጥናት ተመርጧል',
+    learnBotTitle: 'የAI ጥናት ቦት — ማስታወሻ፣ ጥያቄ እና መልስ',
+    learnBotSubtitle: 'ማስታወሻ ለማውጣት፣ የልምምድ ጥያቄዎችን ለመስራት ወይም ዝርዝር መልስ ለማየት ከታች ይምረጡ።',
+    learnTopicLabel: 'ርዕስ / የምዕራፍ ስም',
+    learnLocalFileLabel: 'ፈጣን ጥናት PDF / የገጽ ፎቶ',
+    learnPasteExcerptLabel: 'ጽሑፍ ወይም ጥያቄ ይለጥፉ',
+    learnTabNotes: 'ማስታወሻ',
+    learnTabQuestions: 'ጥያቄዎች',
+    learnTabAnswers: 'መልሶች',
+    learnTabQa: 'ጥያቄ ጠይቅ',
+    learnQaPlaceholder: 'ስለ ምዕራፉ ወይም ስለ የቤት ሥራ ማንኛውንም ጥያቄ ይጠይቁ...',
+    learnAnswersPlaceholder: 'የሚፈታ ጥያቄ ይለጥፉ (ወይም የጥያቄዎቹን መልስ ለማየት ባዶ ይተዉት)...',
+    learnOptionalFocusPlaceholder: 'አማራጭ ትኩረት (ለምሳሌ ቃላዊ ሒሳብ ወይም ምሳሌዎች)...',
+    learnGenerateNotesBtn: 'ማስታወሻ አዘጋጅ',
+    learnGenerateQuestionsBtn: 'ጥያቄ አዘጋጅ',
+    learnGenerateAnswersBtn: 'መልስ አሳይ',
+    learnAskBtn: 'ቦቱን ጠይቅ',
+    learnGenerating: 'የጥናት መመሪያ በማዘጋጀት ላይ...',
+    learnShowAnswersForQuizBtn: 'ዝርዝር መልሶችን አሳይ',
+    learnReadyTitle: 'ማንኛውንም የኢትዮጵያ ትምህርት ርዕስ ለማጥናት ዝግጁ',
+    learnReadyHint: 'በግራ የተጫነ ምዕራፍ ይምረጡ ወይም ከላይ ክፍልና ርዕስ ጽፈው ማስታወሻ፣ ጥያቄ ወይም መልስ ይጫኑ።',
+    learnPromptRequired: 'እባክዎ ለAI ጥናት ቦቱ ጥያቄ ያስገቡ።',
   },
 
   om: {
@@ -522,6 +645,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     navTutorApply: 'Iyyannoo Barsiisaa',
     navAgreements: 'Waliigaltee',
     navMessages: 'Ergaa',
+    navLearnOnline: 'Online Baradhu',
     navAdmin: 'Mirkaneessa Hoggansaa',
     signIn: 'Seeni',
     signOut: 'Bahi',
@@ -682,6 +806,46 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     installBrowserHint: 'Fuula kana kallattiin Chrome, Edge ykn Android browser keessatti banii menu irraa "Install app" / "Add to Home screen" filadhu.',
     installGotItBtn: 'Hubadheera',
     offlineBanner: 'Intarneetiin hin jiru — odeeffannoo kuufame agarsiisaa jira',
+    editBioBtn: 'Ibsa Gulaali',
+    saveBioBtn: 'Ibsa Olkaa’i',
+    bioUpdatedMsg: 'Ibsi barsiisaa milkaa’inaan haaromfameera.',
+    bioLengthError: 'Ibsi qubeewwan 10 hanga 800 gidduu ta’uu qaba.',
+    learnTitle: 'Online Baradhu — Kitaabota Itoophiyaa & Bootii Qo’annoo AI',
+    learnSubtitle: 'Boqonnaalee kitaaba barnootaa Itoophiyaa (KG 1–G12) ilaali ykn PDF/suuraa ol kaa’uun Yaadannoo, Gaaffilee fi Deebii argadhu.',
+    learnUploadBtn: 'Boqonnaa Kitaabaa Ol Kaa’i',
+    learnChapterTitleLabel: 'Mata Duree Boqonnaa',
+    learnUnitLabel: 'Boqonnaa / Kutaa',
+    learnTextbookFileLabel: 'PDF ykn Suuraa Fuula Kitaabaa (Filannoo, hanga 3 MB)',
+    learnSummaryNotesLabel: 'Barreeffama Boqonnaa / Yaadannoo',
+    learnSaveChapterBtn: 'Boqonnaa Maxxansi',
+    learnUploadSuccess: 'Boqonnaan kitaabaa Online Baradhu irratti maxxanfameera.',
+    learnLibraryTitle: 'Kuusaa Kitaabota Itoophiyaa',
+    learnSearchPlaceholder: 'Boqonnaa, gosa barumsaa ykn kutaa barbaadi...',
+    learnEmptyLibrary: 'Boqonnaan ulaagaa kanaan walsimu ammaaf hin jiru.',
+    learnEmptyHint: 'Gama mirgaatiin Kutaa fi Gosa barumsaa filadhu ykn fuula kitaabaa (hanga 3 MB) itti hidhiitii AI Bootii waliin qo’adhu.',
+    learnStudyWithBotBtn: 'AI Bootiin Qo’adhu',
+    learnSelectedBadge: 'Qo’annoof Filatame',
+    learnBotTitle: 'AI Bootii Qo’annoo — Yaadannoo, Gaaffilee & Deebii',
+    learnBotSubtitle: 'Yaadannoo qopheessuuf, gaaffilee shaakaluuf ykn deebii tarkaanfii-tarkaanfiin ilaaluuf filadhu.',
+    learnTopicLabel: 'Mata Duree',
+    learnLocalFileLabel: 'PDF / Suuraa Fuula Kitaabaa Yeroodhaaf',
+    learnPasteExcerptLabel: 'Yaadannoo ykn Gaaffii Galchi',
+    learnTabNotes: 'Yaadannoo',
+    learnTabQuestions: 'Gaaffilee',
+    learnTabAnswers: 'Deebii',
+    learnTabQa: 'Bootii Gaafadhu',
+    learnQaPlaceholder: 'Waa’ee boqonnaa kanaa gaaffii barbaadde gaafadhu...',
+    learnAnswersPlaceholder: 'Gaaffii furamu galchi (ykn deebii gaaffilee argachuuf duwwaa dhiisi)...',
+    learnOptionalFocusPlaceholder: 'Xiyyeeffannoo dabalataa (filannoo)...',
+    learnGenerateNotesBtn: 'Yaadannoo Uumi',
+    learnGenerateQuestionsBtn: 'Gaaffilee Uumi',
+    learnGenerateAnswersBtn: 'Deebii Argadhu',
+    learnAskBtn: 'AI Bootii Gaafadhu',
+    learnGenerating: 'Qajeelfama qo’annoo qopheessaa jira...',
+    learnShowAnswersForQuizBtn: 'Deebii Guutuu Agarsiisi',
+    learnReadyTitle: 'Mata duree sirna barnootaa Itoophiyaa kamuu qo’achuuf qophii',
+    learnReadyHint: 'Gama bitaatiin boqonnaa filadhu ykn olitti kutaa fi mata duree barreessiitii Yaadannoo, Gaaffilee ykn Deebii tuqi.',
+    learnPromptRequired: 'Mee AI Bootii Qo’annoof gaaffii galchi.',
   },
 
   ti: {
@@ -691,6 +855,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     navTutorApply: 'ምምልካት መምህር',
     navAgreements: 'ስምምዓት',
     navMessages: 'መልእኽቲ',
+    navLearnOnline: 'ብኦንላይን ተምሃር',
     navAdmin: 'ምጽዳቕ ኣመሓዳሪ',
     signIn: 'እቶ',
     signOut: 'ውጻእ',
@@ -851,6 +1016,46 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     installBrowserHint: 'ነዚ ገጽ ብChrome፣ Edge ወይ Android ብራውዘር ከፊትኩም ካብ ሜኑ "Install app" / "Add to Home screen" ምረጹ።',
     installGotItBtn: 'ተረዲኡኒ',
     offlineBanner: 'ኢንተርኔት የለን — ዝተዓቀበ ትሕዝቶ የርኢ ኣሎ',
+    editBioBtn: 'መግለጺ ኣስተኻኽል',
+    saveBioBtn: 'መግለጺ ዓቅብ',
+    bioUpdatedMsg: 'መግለጺ መምህር ብዓወት ተሓዲሱ ኣሎ።',
+    bioLengthError: 'መግለጺ ካብ 10 ክሳብ 800 ፊደላት ክኸውን ኣለዎ።',
+    learnTitle: 'ብኦንላይን ተምሃር — መጻሕፍቲ ኢትዮጵያን AI ቦት መጽናዕትን',
+    learnSubtitle: 'ዝተጻዕኑ ምዕራፋት ሥርዓተ ትምህርቲ ኢትዮጵያ (KG 1–G12) ርአ ወይ PDF/ስእሊ ብምጽዓን መዘከርታ፣ ሕቶታትን መልስታትን ርኸብ።',
+    learnUploadBtn: 'ምዕራፍ መጽሓፍ ጽዓን',
+    learnChapterTitleLabel: 'ኣርእስቲ ምዕራፍ',
+    learnUnitLabel: 'ምዕራፍ / ክፋል',
+    learnTextbookFileLabel: 'PDF ወይ ስእሊ ገጽ መጽሓፍ (ኣማራጺ፣ ክሳብ 3 MB)',
+    learnSummaryNotesLabel: 'ጽሑፍ ምዕራፍ / መዘከርታ',
+    learnSaveChapterBtn: 'ምዕራፍ ኣሕትም',
+    learnUploadSuccess: 'ምዕራፍ መጽሓፍ ብዓወት ተጻዒኑ ኣሎ።',
+    learnLibraryTitle: 'ቤተ መጻሕፍቲ ኢትዮጵያ',
+    learnSearchPlaceholder: 'ብምዕራፍ፣ ትምህርቲ ወይ ክፍሊ ድለይ...',
+    learnEmptyLibrary: 'ብዝተመርጸ መመዘኒ ዝተጻዕነ ምዕራፍ የለን።',
+    learnEmptyHint: 'ብየማን ክፍልን ትምህርትን ምረጽ ወይ ገጽ መጽሓፍ (ክሳብ 3 MB) ኣላጊብካ ምስ AI ቦት ኣጽንዕ።',
+    learnStudyWithBotBtn: 'ብAI ቦት ኣጽንዕ',
+    learnSelectedBadge: 'ንመጽናዕቲ ተመሪጹ',
+    learnBotTitle: 'AI ቦት መጽናዕቲ — መዘከርታ፣ ሕቶን መልስን',
+    learnBotSubtitle: 'መዘከርታ ንምድላው፣ ልምምድ ሕቶታት ንምስራሕ ወይ ዝርዝር መልሲ ንምርኣይ ምረጽ።',
+    learnTopicLabel: 'ኣርእስቲ',
+    learnLocalFileLabel: 'ቅልጡፍ PDF / ስእሊ ገጽ',
+    learnPasteExcerptLabel: 'ጽሑፍ ወይ ሕቶ ኣእቱ',
+    learnTabNotes: 'መዘከርታ',
+    learnTabQuestions: 'ሕቶታት',
+    learnTabAnswers: 'መልስታት',
+    learnTabQa: 'ቦት ሕተት',
+    learnQaPlaceholder: 'ብዛዕባ እዚ ምዕራፍ ዝኾነ ሕቶ ሕተት...',
+    learnAnswersPlaceholder: 'ዝፍታሕ ሕቶ ኣእቱ (ወይ መልሲ ናይቶም ሕቶታት ንምርኣይ ባዶ ሕደጎ)...',
+    learnOptionalFocusPlaceholder: 'ተወሳኺ ትኹረት (ኣማራጺ)...',
+    learnGenerateNotesBtn: 'መዘከርታ ኣዳሉ',
+    learnGenerateQuestionsBtn: 'ሕቶታት ኣዳሉ',
+    learnGenerateAnswersBtn: 'መልሲ ርኸብ',
+    learnAskBtn: 'AI ቦት ሕተት',
+    learnGenerating: 'መምርሒ መጽናዕቲ ይዳሎ ኣሎ...',
+    learnShowAnswersForQuizBtn: 'ዝርዝር መልስታት ኣርኢ',
+    learnReadyTitle: 'ዝኾነ ኣርእስቲ ትምህርቲ ኢትዮጵያ ንምጽናዕ ድሉው',
+    learnReadyHint: 'ብጸጋም ምዕራፍ ምረጽ ወይ ኣብ ላዕሊ ክፍልን ኣርእስትን ጽሒፍካ መዘከርታ፣ ሕቶ ወይ መልሲ ጠውቕ።',
+    learnPromptRequired: 'በጃኻ ንAI ቦት መጽናዕቲ ሕቶ ኣእቱ።',
   },
 };
 

@@ -491,6 +491,90 @@ export async function fetchAndDownloadPrivateFile(
   return result;
 }
 
+export async function commitStudyFileChunks(
+  db: Firestore,
+  params: {
+    ownerId: string;
+    materialId: string;
+    upload: ProcessedUpload;
+  }
+): Promise<string[]> {
+  const { ownerId, materialId, upload } = params;
+  if (upload.chunks.length === 0) return [];
+
+  const chunksCol = collection(db, 'studyMaterials', materialId, 'fileChunks');
+  const chunkIds: string[] = [];
+
+  for (let i = 0; i < upload.chunks.length; i += MAX_CHUNKS_PER_BATCH) {
+    const slice = upload.chunks.slice(i, i + MAX_CHUNKS_PER_BATCH);
+    const batch = writeBatch(db);
+    slice.forEach((chunkData, offset) => {
+      const index = i + offset;
+      const chunkId = `study_${index}`;
+      chunkIds.push(chunkId);
+      batch.set(doc(chunksCol, chunkId), {
+        ownerId,
+        materialId,
+        index,
+        data: chunkData,
+        createdAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+  }
+
+  return chunkIds;
+}
+
+export async function cleanupStudyFileChunks(
+  db: Firestore,
+  materialId: string
+): Promise<void> {
+  const chunksCol = collection(db, 'studyMaterials', materialId, 'fileChunks');
+  const snap = await getDocs(query(chunksCol, limit(30)));
+  if (snap.empty) return;
+  const docs = snap.docs;
+  for (let i = 0; i < docs.length; i += MAX_CHUNKS_PER_BATCH) {
+    const slice = docs.slice(i, i + MAX_CHUNKS_PER_BATCH);
+    const batch = writeBatch(db);
+    slice.forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+}
+
+export async function reassembleStudyMaterialDataUrl(
+  db: Firestore,
+  materialId: string,
+  fileDataUrl: string
+): Promise<{ dataUrl: string; chunkError: string | null }> {
+  if (!fileDataUrl || !fileDataUrl.startsWith('chunked://')) {
+    return { dataUrl: fileDataUrl, chunkError: null };
+  }
+  const expectedMatch = fileDataUrl.match(/parts=(\d+)/);
+  const expectedParts = expectedMatch ? Number(expectedMatch[1]) : 0;
+
+  const chunksCol = collection(db, 'studyMaterials', materialId, 'fileChunks');
+  const snap = await getDocs(query(chunksCol, limit(30)));
+  const items: Array<{ index: number; data: string }> = [];
+  snap.forEach((d) => {
+    const row = d.data() as { index?: number; data?: string };
+    if (typeof row.index === 'number' && typeof row.data === 'string') {
+      items.push({ index: row.index, data: row.data });
+    }
+  });
+  items.sort((a, b) => a.index - b.index);
+  if (items.length === 0 || (expectedParts > 0 && items.length < expectedParts)) {
+    return {
+      dataUrl: fileDataUrl,
+      chunkError: 'Some parts of this textbook file could not be loaded.',
+    };
+  }
+  return {
+    dataUrl: items.map((i) => i.data).join(''),
+    chunkError: null,
+  };
+}
+
 export function generateSafeId(prefix: string): string {
   const rand =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'

@@ -256,6 +256,56 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["threadId", "ownerId", "senderUid", "senderName", "senderRole", "text", "createdAt"]
+    },
+    "StudyMaterial": {
+      "title": "StudyMaterial",
+      "description": "Ethiopian curriculum textbook chapter, unit summary, or study PDF uploaded by Coordinator Admin for Learn Online.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "gradeLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "chapterLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "language": { "type": "string", "enum": ["en", "am", "om", "ti"] },
+        "summaryNotes": { "type": "string", "maxLength": 8000 },
+        "fileName": { "type": "string", "maxLength": 160 },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "fileDataUrl": { "type": "string", "maxLength": 260000 },
+        "hasFile": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "gradeLevel",
+        "subject",
+        "chapterLabel",
+        "language",
+        "summaryNotes",
+        "fileName",
+        "mimeType",
+        "fileDataUrl",
+        "hasFile",
+        "published",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyFileChunk": {
+      "title": "StudyFileChunk",
+      "description": "Chunked payload segment for Learn Online textbook chapters up to 3 MB.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "materialId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "index": { "type": "number" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 500000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "materialId", "index", "data", "createdAt"]
     }
   },
   "firestore": {
@@ -290,6 +340,14 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Administrator registry."
+    },
+    "/studyMaterials/{materialId}": {
+      "schema": { "$ref": "#/entities/StudyMaterial" },
+      "description": "Published Ethiopian curriculum textbook chapters and study notes for Learn Online."
+    },
+    "/studyMaterials/{materialId}/fileChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/StudyFileChunk" },
+      "description": "Chunked file segments for Learn Online textbook chapter PDFs/images up to 3 MB."
     }
   }
 }

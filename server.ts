@@ -99,7 +99,7 @@ function formatDirectoryContext(
 
 async function createApp() {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '5mb' }));
 
   app.post('/api/assistant/chat', async (req: Request, res: Response) => {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -201,6 +201,165 @@ async function createApp() {
     } catch (err) {
       console.error('Gemini assistant error:', err);
       const errMsg = err instanceof Error ? err.message : 'Assistant request failed.';
+      res.status(502).json({ error: errMsg });
+    }
+  });
+
+  app.post('/api/learn/study', async (req: Request, res: Response) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'Study AI bot is not configured yet (missing GEMINI_API_KEY on server).',
+      });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const rawMode = sanitizeString(body?.mode, 20);
+    const mode: 'notes' | 'questions' | 'answers' | 'qa' =
+      rawMode === 'questions' || rawMode === 'answers' || rawMode === 'qa'
+        ? rawMode
+        : 'notes';
+
+    const gradeLevel = sanitizeString(body?.gradeLevel, 24) || 'Grade 8';
+    const subject = sanitizeString(body?.subject, 80) || 'General';
+    const chapterTitle = sanitizeString(body?.chapterTitle, 180) || 'Ethiopian Curriculum Topic';
+    const chapterNotes = sanitizeString(body?.chapterNotes, 8000);
+    const studentPrompt = sanitizeString(body?.prompt, 2000);
+    const contextQuestions = sanitizeString(body?.contextQuestions, 6000);
+    const lang = sanitizeString(body?.lang, 10) || 'en';
+    const fileDataUrl = typeof body?.fileDataUrl === 'string' ? body.fileDataUrl.trim() : '';
+
+    if (fileDataUrl.length > 4_600_000) {
+      res.status(413).json({ error: 'Attached textbook file exceeds the 3 MB processing limit.' });
+      return;
+    }
+
+    let attachedMediaBlock:
+      | { type: 'image'; mime_type: string; data: string }
+      | { type: 'document'; mime_type: string; data: string }
+      | null = null;
+    let decodedTextFile = '';
+
+    if (fileDataUrl.startsWith('data:')) {
+      const commaIdx = fileDataUrl.indexOf(',');
+      if (commaIdx !== -1) {
+        const header = fileDataUrl.slice(0, commaIdx);
+        const rawBody = fileDataUrl.slice(commaIdx + 1).replace(/\s+/g, '');
+        const mimeMatch = header.match(/^data:([^;,]+)/i);
+        const mime = (mimeMatch ? mimeMatch[1] : '').toLowerCase();
+        const isBase64 = /;base64/i.test(header);
+
+        if (isBase64 && rawBody.length > 0) {
+          if (
+            mime === 'image/jpeg' ||
+            mime === 'image/png' ||
+            mime === 'image/webp' ||
+            mime === 'image/gif'
+          ) {
+            attachedMediaBlock = { type: 'image', mime_type: mime, data: rawBody };
+          } else if (mime === 'application/pdf') {
+            attachedMediaBlock = { type: 'document', mime_type: 'application/pdf', data: rawBody };
+          } else if (mime.startsWith('text/')) {
+            try {
+              decodedTextFile = Buffer.from(rawBody, 'base64').toString('utf8').slice(0, 8000);
+            } catch {
+              decodedTextFile = '';
+            }
+          }
+        }
+      }
+    }
+
+    const langNames: Record<string, string> = {
+      en: 'English',
+      am: 'Amharic (አማርኛ)',
+      om: 'Afaan Oromoo',
+      ti: 'Tigrigna (ትግርኛ)',
+    };
+    const preferredLangLabel = langNames[lang] || 'English';
+
+    const systemInstruction = [
+      `You are Birhan Learn Online AI Tutor — an Ethiopian curriculum study assistant covering KG 1 through Grade 12.`,
+      `Student Grade: ${gradeLevel} | Subject: ${subject} | Unit/Topic: ${chapterTitle}.`,
+      `Target response language: ${preferredLangLabel} (unless the student's question explicitly asks in another language, in which case reply in their question's language).`,
+      `Rules:`,
+      `- Ground your explanation in the attached textbook PDF/page image and provided chapter notes when available, and align explanations with Ethiopian Ministry of Education standards for ${gradeLevel}.`,
+      `- Keep explanations age-appropriate for ${gradeLevel}, crystal-clear, structured with clean headings and bullet points, and encouraging.`,
+      `- Never fabricate citations or claim external sources you didn't read.`,
+    ].join('\n');
+
+    let taskPrompt = '';
+    if (mode === 'notes') {
+      taskPrompt = [
+        `Create well-structured Study Notes for "${chapterTitle}" (${subject}, ${gradeLevel}).`,
+        `Include: 1) Core Concepts & Definitions, 2) Key Rules / Formulas / Vocabulary, 3) 2 Clear Worked Examples, and 4) Quick Revision Takeaways.`,
+        studentPrompt ? `Special focus from student: ${studentPrompt}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    } else if (mode === 'questions') {
+      taskPrompt = [
+        `Generate Practice Questions for "${chapterTitle}" (${subject}, ${gradeLevel}).`,
+        `Include: Part A — 5 Multiple-Choice Questions (labeled A, B, C, D), and Part B — 4 Short-Answer / Problem-Solving Questions.`,
+        `Do NOT include the full answer key right below the questions so the student can test themselves first (they can click "Answers & Solutions" next).`,
+        studentPrompt ? `Special focus from student: ${studentPrompt}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    } else if (mode === 'answers') {
+      taskPrompt = [
+        `Provide clear, step-by-step Answers & Solutions for "${chapterTitle}" (${subject}, ${gradeLevel}).`,
+        contextQuestions
+          ? `Questions to solve and explain:\n${contextQuestions}`
+          : '',
+        studentPrompt ? `Specific question(s) from student: ${studentPrompt}` : '',
+        !contextQuestions && !studentPrompt
+          ? `Create 5 key practice problems on this topic and show complete step-by-step answers.`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    } else {
+      taskPrompt = studentPrompt
+        ? `Student question on "${chapterTitle}" (${subject}, ${gradeLevel}): ${studentPrompt}`
+        : `Summarize the most important points of "${chapterTitle}" (${subject}, ${gradeLevel}) and give 1 practice question with its answer.`;
+    }
+
+    const combinedTextContext = [
+      chapterNotes ? `UPLOADED CHAPTER TEXT / NOTES:\n${chapterNotes}` : '',
+      decodedTextFile ? `ATTACHED TEXT FILE CONTENT:\n${decodedTextFile}` : '',
+      taskPrompt,
+    ]
+      .filter(Boolean)
+      .join('\n\n---\n\n');
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const inputPayload = attachedMediaBlock
+        ? [attachedMediaBlock, { type: 'text' as const, text: combinedTextContext }]
+        : combinedTextContext;
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-4-hydrogen',
+        input: inputPayload,
+        system_instruction: systemInstruction,
+        generation_config: { thinking_level: 'low' },
+        store: false,
+      });
+
+      const output =
+        interaction.output_text?.trim() ||
+        'Could not generate study content right now. Please try again.';
+
+      res.json({ output });
+    } catch (err) {
+      console.error('Gemini study bot error:', err);
+      const errMsg = err instanceof Error ? err.message : 'Study AI request failed.';
       res.status(502).json({ error: errMsg });
     }
   });

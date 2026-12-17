@@ -6,6 +6,7 @@ import { PWAInstallButton } from './PWAInstallButton';
 
 export type ActiveSection =
   | 'directory'
+  | 'learn'
   | 'parent-apply'
   | 'tutor-apply'
   | 'agreements'
@@ -37,6 +38,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
 
   const navItems: { id: ActiveSection; label: string }[] = [
     { id: 'directory', label: t.navBrowse },
+    { id: 'learn', label: t.navLearnOnline },
     { id: 'parent-apply', label: t.navParentApply },
     { id: 'tutor-apply', label: t.navTutorApply },
     { id: 'messages', label: t.navMessages },
@@ -73,8 +75,8 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
           Birhan Tutors · ብርሃን ቲውተርስ
         </button>
 
-        {/* Zone 2: 5 concise single-line nav links */}
-        <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-slate-600">
+        {/* Zone 2: Concise single-line nav links */}
+        <nav className="hidden lg:flex items-center gap-5 xl:gap-6 text-sm font-medium text-slate-600">
           {navItems.map((item) => {
             const active = activeSection === item.id;
             return (

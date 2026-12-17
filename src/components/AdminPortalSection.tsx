@@ -15,6 +15,7 @@ import {
   FileText,
   Lock,
   MessageSquare,
+  Pencil,
   ShieldCheck,
   X,
   XCircle,
@@ -75,6 +76,31 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [editingBioId, setEditingBioId] = useState<string | null>(null);
+  const [bioDraft, setBioDraft] = useState('');
+
+  const handleSaveTutorBio = async (tut: TutorProfile) => {
+    const trimmed = bioDraft.trim();
+    if (trimmed.length < 10 || trimmed.length > 800) {
+      setFeedback(t.bioLengthError);
+      return;
+    }
+    setActionBusyId(`bio_${tut.id}`);
+    setFeedback(null);
+    try {
+      await updateDoc(doc(db, 'tutors', tut.id), {
+        bio: trimmed,
+        updatedAt: serverTimestamp(),
+      });
+      setEditingBioId(null);
+      setFeedback(t.bioUpdatedMsg);
+      onRefresh();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `tutors/${tut.id}`);
+    } finally {
+      setActionBusyId(null);
+    }
+  };
 
   useEffect(() => {
     if (!inspectedDoc) {
@@ -679,7 +705,46 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          {editingBioId === tut.id ? (
+                            <div className="p-3 bg-[#F8FAFC] border border-slate-200 rounded-xl space-y-2">
+                              <textarea
+                                rows={3}
+                                minLength={10}
+                                maxLength={800}
+                                value={bioDraft}
+                                onChange={(e) => setBioDraft(e.target.value)}
+                                className="w-full px-3 py-2 text-xs text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                              />
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] text-slate-500 font-mono-nums">
+                                  {bioDraft.trim().length}/800
+                                </span>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingBioId(null)}
+                                    className="px-3 py-1 text-[11px] font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-100"
+                                  >
+                                    {t.chatCancelBtn}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={actionBusyId === `bio_${tut.id}`}
+                                    onClick={() => handleSaveTutorBio(tut)}
+                                    className="px-3 py-1 text-[11px] font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] disabled:opacity-50"
+                                  >
+                                    {t.saveBioBtn}
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 border border-slate-200/70 rounded-xl px-3 py-2">
+                              {tut.bio}
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
                               disabled={!tut.hasNationalId || !tut.hasCv || actionBusyId === tut.id}
@@ -697,6 +762,17 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                             >
                               <XCircle className="w-3.5 h-3.5" />
                               <span>{t.rejectBtn}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingBioId(tut.id);
+                                setBioDraft(tut.bio || '');
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>{t.editBioBtn}</span>
                             </button>
                           </div>
                         </div>

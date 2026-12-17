@@ -24,6 +24,7 @@ import {
   type Language,
   type MatchAgreement,
   type ParentRequest,
+  type StudyMaterial,
   type TutorProfile,
 } from './types';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -39,6 +40,7 @@ import { AdminPortalSection } from './components/AdminPortalSection';
 import { MatchProposalModal } from './components/MatchProposalModal';
 import { AssistantChatbot } from './components/AssistantChatbot';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { LearnOnlineSection } from './components/LearnOnlineSection';
 
 function BirhanTutorsApp() {
   const [lang, setLang] = useState<Language>(() => {
@@ -65,6 +67,8 @@ function BirhanTutorsApp() {
   const [adminMatches, setAdminMatches] = useState<MatchAgreement[]>([]);
 
   const [loadingDirectory, setLoadingDirectory] = useState(true);
+  const [studyMaterials, setStudyMaterials] = useState<StudyMaterial[]>([]);
+  const [loadingMaterials, setLoadingMaterials] = useState(true);
   const [proposeTutor, setProposeTutor] = useState<TutorProfile | null>(null);
   const [proposeParent, setProposeParent] = useState<ParentRequest | null>(null);
   const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
@@ -142,6 +146,30 @@ function BirhanTutorsApp() {
       setLoadingDirectory(false);
     }
   }, []);
+
+  const fetchStudyMaterials = useCallback(async () => {
+    setLoadingMaterials(true);
+    try {
+      const q = isAdmin
+        ? query(collection(db, 'studyMaterials'), limit(60))
+        : query(
+            collection(db, 'studyMaterials'),
+            where('published', '==', true),
+            limit(60)
+          );
+      const snap = await getDocs(q);
+      setStudyMaterials(
+        snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<StudyMaterial, 'id'>),
+        }))
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'studyMaterials');
+    } finally {
+      setLoadingMaterials(false);
+    }
+  }, [isAdmin]);
 
   const fetchUserRecords = useCallback(async () => {
     if (!authReady || !user || !user.emailVerified) {
@@ -253,11 +281,16 @@ function BirhanTutorsApp() {
     fetchPublicDirectory();
     fetchUserRecords();
     fetchAdminRecords();
-  }, [fetchPublicDirectory, fetchUserRecords, fetchAdminRecords]);
+    fetchStudyMaterials();
+  }, [fetchPublicDirectory, fetchUserRecords, fetchAdminRecords, fetchStudyMaterials]);
 
   useEffect(() => {
     fetchPublicDirectory();
   }, [fetchPublicDirectory]);
+
+  useEffect(() => {
+    fetchStudyMaterials();
+  }, [fetchStudyMaterials]);
 
   useEffect(() => {
     fetchUserRecords();
@@ -420,9 +453,38 @@ function BirhanTutorsApp() {
                     </span>
                     <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateToSection('learn')}
+                    className="group inline-flex items-center gap-3 px-5 py-3 text-sm font-semibold text-slate-800 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 hover:border-slate-300 transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
+                  >
+                    <span className="flex flex-col items-start text-left leading-tight">
+                      <span>{t.navLearnOnline}</span>
+                      <span className="text-[11px] font-medium text-slate-500 mt-0.5">
+                        {lang === 'en' ? TRANSLATIONS.am.navLearnOnline : t.navLearnOnline}
+                      </span>
+                    </span>
+                    <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
+                  </button>
                 </div>
               </div>
             </section>
+          </div>
+        )}
+
+        {activeSection === 'learn' && (
+          <div className="animate-view-enter">
+            <LearnOnlineSection
+              t={t}
+              lang={lang}
+              user={user}
+              isAdmin={isAdmin}
+              materials={studyMaterials}
+              loadingMaterials={loadingMaterials}
+              onRefreshMaterials={fetchStudyMaterials}
+              onBack={goHomeTop}
+            />
           </div>
         )}
 
@@ -464,6 +526,7 @@ function BirhanTutorsApp() {
               myTutorProfiles={myTutorProfiles}
               myMatches={myMatches}
               onSignIn={handleSignIn}
+              onRefresh={refreshAll}
               onOpenChat={openChat}
               onBack={goHomeTop}
             />
