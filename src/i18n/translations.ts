@@ -152,6 +152,12 @@ export interface TranslationDict {
   plannerWeeklyHours: string;
   plannerEstimatedMonthly: string;
   plannerOfflineNote: string;
+  downloadIdBtn: string;
+  downloadCvBtn: string;
+  maxFileSizeBadge: string;
+  tutorPhotoLabel: string;
+  tutorPhotoHint: string;
+  removePhotoBtn: string;
 }
 
 export const TRANSLATIONS: Record<Language, TranslationDict> = {
@@ -228,9 +234,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     exactAddressLabel: 'House / Kebele Direction (Private)',
     nationalIdNumberLabel: 'National ID / Kebele ID Number (Private)',
     nationalIdUploadLabel: 'Upload National ID Card (Required)',
-    nationalIdRequiredHint: 'Clear photo or PDF of your Fayda / National / Kebele ID (under 3 MB). Stored privately for coordinator approval.',
+    nationalIdRequiredHint: 'Clear photo or PDF of your Fayda / National / Kebele ID (up to 3 MB). Stored privately for coordinator approval.',
     cvUploadLabel: 'Upload Tutor CV / Resume (Required for Tutors)',
-    cvRequiredHint: 'PDF, DOC, DOCX, or clear image of your CV (under 3 MB).',
+    cvRequiredHint: 'PDF, DOC, DOCX, or clear image of your CV (up to 3 MB).',
     studentPhotoLabel: 'Optional Student Photo (e.g., Baby / Young Learner)',
     submitParentBtn: 'Submit Parent Need & National ID',
     submitTutorBtn: 'Submit Tutor Application, CV & ID',
@@ -300,6 +306,12 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     plannerWeeklyHours: 'Weekly Hours',
     plannerEstimatedMonthly: 'Estimated Monthly Tuition',
     plannerOfflineNote: 'No online payment needed — settle fees directly offline after Endalamaw approves your match.',
+    downloadIdBtn: 'Download ID',
+    downloadCvBtn: 'Download CV',
+    maxFileSizeBadge: 'Max download: 3 MB',
+    tutorPhotoLabel: 'Teacher Profile Photo (Optional)',
+    tutorPhotoHint: 'Upload a clear portrait photo (JPG, PNG, or WEBP, up to 3 MB) displayed on your directory card.',
+    removePhotoBtn: 'Remove Photo',
   },
 
   am: {
@@ -375,9 +387,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     exactAddressLabel: 'የቤት / ቀበሌ አድራሻ (ሚስጥራዊ)',
     nationalIdNumberLabel: 'የብሔራዊ / ቀበሌ መታወቂያ ቁጥር',
     nationalIdUploadLabel: 'ብሔራዊ መታወቂያ ይጫኑ (ግዴታ)',
-    nationalIdRequiredHint: 'የፋይዳ / ብሔራዊ / ቀበሌ መታወቂያ ፎቶ ወይም PDF (ከ3 MB በታች)።',
+    nationalIdRequiredHint: 'የፋይዳ / ብሔራዊ / ቀበሌ መታወቂያ ፎቶ ወይም PDF (እስከ 3 MB)።',
     cvUploadLabel: 'CV ይጫኑ (ለመምህራን ግዴታ)',
-    cvRequiredHint: 'የCVዎን PDF, DOC ወይም ፎቶ ይምረጡ (ከ3 MB በታች)።',
+    cvRequiredHint: 'የCVዎን PDF, DOC ወይም ፎቶ ይምረጡ (እስከ 3 MB)።',
     studentPhotoLabel: 'የተማሪው ፎቶ (አማራጭ — ለምሳሌ ህፃን)',
     submitParentBtn: 'የወላጅ ጥያቄ እና መታወቂያ ላክ',
     submitTutorBtn: 'ማመልከቻ፣ CV እና መታወቂያ ላክ',
@@ -447,6 +459,12 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     plannerWeeklyHours: 'ሳምንታዊ ሰዓት',
     plannerEstimatedMonthly: 'ግምታዊ ወርሃዊ ክፍያ',
     plannerOfflineNote: 'የመስመር ላይ ክፍያ አያስፈልግም — አስተዳዳሪው ካጸደቀ በኋላ ከሲስተም ውጭ ይፈጸማል።',
+    downloadIdBtn: 'መታወቂያ አውርድ',
+    downloadCvBtn: 'CV አውርድ',
+    maxFileSizeBadge: 'ከፍተኛ የማውረጃ መጠን፡ 3 MB',
+    tutorPhotoLabel: 'የመምህር ፕሮፋይል ፎቶ (አማራጭ)',
+    tutorPhotoHint: 'በማውጫው ላይ የሚታይ ግልጽ የፕሮፋይል ፎቶ ይምረጡ (JPG, PNG, WEBP እስከ 3 MB)።',
+    removePhotoBtn: 'ፎቶ አጥፋ',
   },
 
   om: {
@@ -522,9 +540,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     exactAddressLabel: 'Teessoo Manaa / Qabalee (Icciitii)',
     nationalIdNumberLabel: 'Lakkoofsa Waraqaa Eenyummaa Biyyaalessaa',
     nationalIdUploadLabel: 'Waraqaa Eenyummaa Ol Kaa’i (Dirqama)',
-    nationalIdRequiredHint: 'Suuraa qulqulluu ykn PDF Waraqaa Eenyummaa Fayda/Qabalee (3 MB gadi).',
+    nationalIdRequiredHint: 'Suuraa qulqulluu ykn PDF Waraqaa Eenyummaa Fayda/Qabalee (hanga 3 MB).',
     cvUploadLabel: 'CV Barsiisaa Ol Kaa’i (Dirqama)',
-    cvRequiredHint: 'PDF, DOC, DOCX ykn suuraa CV keetii (3 MB gadi).',
+    cvRequiredHint: 'PDF, DOC, DOCX ykn suuraa CV keetii (hanga 3 MB).',
     studentPhotoLabel: 'Suuraa Barataa (Filannoo — fkn. Daa’ima)',
     submitParentBtn: 'Gaaffii Maatii fi Waraqaa Eenyummaa Ergi',
     submitTutorBtn: 'Iyyannoo Barsiisaa, CV fi ID Ergi',
@@ -594,6 +612,12 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     plannerWeeklyHours: 'Sa’aatii Torbanii',
     plannerEstimatedMonthly: 'Tilmaama Baasii Ji’aa',
     plannerOfflineNote: 'Kaffaltiin marsariitii hin jiru — erga Endalamaw mirkaneessee booda sirnaan alatti raawwatama.',
+    downloadIdBtn: 'ID Buusi',
+    downloadCvBtn: 'CV Buusi',
+    maxFileSizeBadge: 'Daangaa buufannaa: 3 MB',
+    tutorPhotoLabel: 'Suuraa Piroofaayilii Barsiisaa (Filannoo)',
+    tutorPhotoHint: 'Suuraa ifaa kaardii galmee keessan irratti mul’atu ol kaa’aa (JPG, PNG, WEBP hanga 3 MB).',
+    removePhotoBtn: 'Suuraa Haqi',
   },
 
   ti: {
@@ -669,9 +693,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     exactAddressLabel: 'ኣድራሻ ገዛ / ቀበሌ (ምስጢራዊ)',
     nationalIdNumberLabel: 'ቁጽሪ ሃገራዊ / ቀበሌ መንነት',
     nationalIdUploadLabel: 'ሃገራዊ መንነት ጽዓን (ግዴታ)',
-    nationalIdRequiredHint: 'ንጹር ስእሊ ወይ PDF ሃገራዊ/ፋይዳ/ቀበሌ መንነት (ትሕቲ 3 MB)።',
+    nationalIdRequiredHint: 'ንጹር ስእሊ ወይ PDF ሃገራዊ/ፋይዳ/ቀበሌ መንነት (ክሳብ 3 MB)።',
     cvUploadLabel: 'CV መምህር ጽዓን (ግዴታ)',
-    cvRequiredHint: 'PDF, DOC, DOCX ወይ ስእሊ CVኹም (ትሕቲ 3 MB)።',
+    cvRequiredHint: 'PDF, DOC, DOCX ወይ ስእሊ CVኹም (ክሳብ 3 MB)።',
     studentPhotoLabel: 'ስእሊ ተምሃራይ (ኣማራጺ — ንኣብነት ህጻን)',
     submitParentBtn: 'ጠለብ ወላድን ሃገራዊ መንነትን ስደድ',
     submitTutorBtn: 'ምምልካት፣ CVን መንነትን ስደድ',
@@ -740,7 +764,13 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     plannerMonthlySessions: 'ክፍለ ግዜ ኣብ ወርሒ',
     plannerWeeklyHours: 'ሰሙናዊ ሰዓታት',
     plannerEstimatedMonthly: 'ግምታዊ ወርሓዊ ክፍሊት',
-    plannerOfflineNote: 'ናይ ኦንላይን ክፍሊት ኣየድልን — እንዳላማው ምስ ኣጽደቐ ካብ ሲስተም ወጻኢ ይፍጸም።',
+    plannerOfflineNote: 'የመስመር ላይ ክፍሊት ኣየድልን — እንዳላማው ምስ ኣጽደቐ ካብ ሲስተም ወጻኢ ይፍጸም።',
+    downloadIdBtn: 'መንነት ኣውርድ',
+    downloadCvBtn: 'CV ኣውርድ',
+    maxFileSizeBadge: 'ዝለዓለ ምውራድ፡ 3 MB',
+    tutorPhotoLabel: 'ስእሊ ፕሮፋይል መምህር (ኣማራጺ)',
+    tutorPhotoHint: 'ኣብ ዝርዝር መምህራን ዝርአ ንጹር ስእሊ ጽዓኑ (JPG, PNG, WEBP ክሳብ 3 MB)።',
+    removePhotoBtn: 'ስእሊ ኣወግድ',
   },
 };
 

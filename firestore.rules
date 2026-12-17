@@ -93,7 +93,7 @@ service cloud.firestore {
         'villagesCovered', 'city', 'hourlyRateMin', 'hourlyRateMax',
         'experienceYears', 'educationSummary', 'languagesSpoken',
         'hasNationalId', 'hasCv', 'nationalIdVerified', 'cvVerified',
-        'status', 'createdAt', 'updatedAt'
+        'status', 'profilePhotoDataUrl', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.ownerId)
       && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
@@ -112,6 +112,14 @@ service cloud.firestore {
       && data.nationalIdVerified is bool
       && data.cvVerified is bool
       && data.status in ['pending_review', 'approved', 'paused', 'rejected']
+      && (!('profilePhotoDataUrl' in data) || (
+        data.profilePhotoDataUrl is string
+        && data.profilePhotoDataUrl.size() <= 160000
+        && (
+          data.profilePhotoDataUrl == '' ||
+          data.profilePhotoDataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        )
+      ))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -341,7 +349,8 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'fullName', 'bio', 'gradesTaught', 'subjects', 'villagesCovered',
               'city', 'hourlyRateMin', 'hourlyRateMax', 'experienceYears',
-              'educationSummary', 'languagesSpoken', 'status', 'updatedAt'
+              'educationSummary', 'languagesSpoken', 'status', 'profilePhotoDataUrl',
+              'updatedAt'
             ])
           )
         );

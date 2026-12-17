@@ -496,19 +496,22 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
                           onClick={() => setSelectedTutor(tutor)}
                           className="flex items-center gap-3.5 min-w-0 text-left flex-1 focus-visible:outline-2 focus-visible:outline-[#0F766E] rounded-xl"
                         >
-                          {tutor.samplePhotoUrl && !brokenImages[tutor.id] ? (
-                            <img
-                              src={tutor.samplePhotoUrl}
-                              alt={tutor.fullName}
-                              referrerPolicy="no-referrer"
-                              onError={() => markBroken(tutor.id)}
-                              className="w-16 h-16 rounded-xl object-cover object-top ring-1 ring-slate-200/80 shrink-0"
-                            />
-                          ) : (
-                            <div className="w-16 h-16 rounded-xl bg-slate-100 ring-1 ring-slate-200/80 flex items-center justify-center text-sm font-bold text-slate-700 shrink-0">
-                              {tutor.fullName.slice(0, 2).toUpperCase()}
-                            </div>
-                          )}
+                          {(() => {
+                            const avatarSrc = tutor.profilePhotoDataUrl || tutor.samplePhotoUrl;
+                            return avatarSrc && !brokenImages[tutor.id] ? (
+                              <img
+                                src={avatarSrc}
+                                alt={tutor.fullName}
+                                referrerPolicy="no-referrer"
+                                onError={() => markBroken(tutor.id)}
+                                className="w-16 h-16 rounded-xl object-cover object-top ring-1 ring-slate-200/80 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-16 h-16 rounded-xl bg-slate-100 ring-1 ring-slate-200/80 flex items-center justify-center text-sm font-bold text-slate-700 shrink-0">
+                                {tutor.fullName.slice(0, 2).toUpperCase()}
+                              </div>
+                            );
+                          })()}
                           <div className="min-w-0">
                             <h3 className="font-display text-base font-bold text-slate-900 group-hover:text-[#0F766E] transition-colors truncate">
                               {tutor.fullName}
@@ -766,19 +769,23 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
           >
             <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-5">
               <div className="flex items-center gap-4 min-w-0">
-                {selectedTutor.samplePhotoUrl && !brokenImages[selectedTutor.id] ? (
-                  <img
-                    src={selectedTutor.samplePhotoUrl}
-                    alt={selectedTutor.fullName}
-                    referrerPolicy="no-referrer"
-                    onError={() => markBroken(selectedTutor.id)}
-                    className="w-20 h-20 rounded-2xl object-cover object-top ring-1 ring-slate-200/80 shrink-0"
-                  />
-                ) : (
-                  <div className="w-20 h-20 rounded-2xl bg-slate-100 ring-1 ring-slate-200/80 flex items-center justify-center text-lg font-bold text-slate-700 shrink-0">
-                    {selectedTutor.fullName.slice(0, 2).toUpperCase()}
-                  </div>
-                )}
+                {(() => {
+                  const avatarSrc =
+                    selectedTutor.profilePhotoDataUrl || selectedTutor.samplePhotoUrl;
+                  return avatarSrc && !brokenImages[selectedTutor.id] ? (
+                    <img
+                      src={avatarSrc}
+                      alt={selectedTutor.fullName}
+                      referrerPolicy="no-referrer"
+                      onError={() => markBroken(selectedTutor.id)}
+                      className="w-20 h-20 rounded-2xl object-cover object-top ring-1 ring-slate-200/80 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-20 h-20 rounded-2xl bg-slate-100 ring-1 ring-slate-200/80 flex items-center justify-center text-lg font-bold text-slate-700 shrink-0">
+                      {selectedTutor.fullName.slice(0, 2).toUpperCase()}
+                    </div>
+                  );
+                })()}
                 <div className="min-w-0">
                   <h3 className="font-display text-xl font-bold text-slate-900 truncate">
                     {selectedTutor.fullName}

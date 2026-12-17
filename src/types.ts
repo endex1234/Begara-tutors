@@ -110,6 +110,7 @@ export interface TutorProfile {
   updatedAt?: unknown;
   isSample?: boolean;
   samplePhotoUrl?: string;
+  profilePhotoDataUrl?: string;
 }
 
 export interface PrivateDocument {

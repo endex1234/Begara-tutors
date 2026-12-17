@@ -1,8 +1,19 @@
 import React, { useState } from 'react';
-import { ArrowLeft, CheckCircle2, Clock, MessageSquare, Printer, ShieldAlert } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  Download,
+  MessageSquare,
+  Printer,
+  ShieldAlert,
+} from 'lucide-react';
 import type { User } from 'firebase/auth';
+import { db } from '../firebase';
 import { formatGradeLabel, type TranslationDict } from '../i18n/translations';
 import type { ChatTarget, Language, MatchAgreement, ParentRequest, TutorProfile } from '../types';
+import { fetchAndDownloadPrivateFile } from '../utils/fileUpload';
 
 interface AgreementsSectionProps {
   t: TranslationDict;
@@ -28,6 +39,33 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
   onBack,
 }) => {
   const [printableMatch, setPrintableMatch] = useState<MatchAgreement | null>(null);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [downloadMsg, setDownloadMsg] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
+
+  const handleOwnFileDownload = async (targetId: string, kind: 'nationalId' | 'cv') => {
+    if (!user) return;
+    const busyKey = `${targetId}_${kind}`;
+    setDownloadingKey(busyKey);
+    setDownloadMsg(null);
+    try {
+      const res = await fetchAndDownloadPrivateFile(db, {
+        targetId,
+        kind,
+        viewerUid: user.uid,
+        isAdmin: false,
+      });
+      if (!res.ok) {
+        setDownloadMsg({ type: 'error', text: res.error });
+      }
+    } catch (err) {
+      setDownloadMsg({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Download failed.',
+      });
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
 
   const statusText = (status: MatchAgreement['status']) => {
     switch (status) {
@@ -98,21 +136,31 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
           </div>
         ) : (
           <div className="space-y-10">
+            {downloadMsg && (
+              <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-xs text-red-900">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <span>{downloadMsg.text}</span>
+              </div>
+            )}
+
             {/* My Submitted Profiles Summary */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
-                <h3 className="font-display text-sm font-bold text-slate-900">
-                  My Parent Tutoring Needs{' '}
-                  <span className="font-mono-nums text-slate-500 font-medium">
-                    ({myParentRequests.length})
-                  </span>
-                </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display text-sm font-bold text-slate-900">
+                    My Parent Tutoring Needs{' '}
+                    <span className="font-mono-nums text-slate-500 font-medium">
+                      ({myParentRequests.length})
+                    </span>
+                  </h3>
+                  <span className="text-[11px] font-medium text-slate-500">{t.maxFileSizeBadge}</span>
+                </div>
                 {myParentRequests.length === 0 ? (
                   <p className="text-xs text-slate-500">No parent requests submitted yet.</p>
                 ) : (
                   <div className="divide-y divide-slate-100">
                     {myParentRequests.map((req) => (
-                      <div key={req.id} className="py-3.5 first:pt-0 last:pb-0 flex items-center justify-between gap-4">
+                      <div key={req.id} className="py-3.5 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-3">
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-slate-900 truncate">
                             {req.studentName} · {formatGradeLabel(req.gradeLevel, lang)}
@@ -124,13 +172,26 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                             </span>
                           </p>
                         </div>
-                        <span
-                          className={`text-xs font-semibold whitespace-nowrap shrink-0 ${
-                            req.nationalIdVerified ? 'text-[#0F766E]' : 'text-amber-700'
-                          }`}
-                        >
-                          {req.nationalIdVerified ? t.verifiedId : t.statusPendingReview}
-                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={`text-xs font-semibold whitespace-nowrap ${
+                              req.nationalIdVerified ? 'text-[#0F766E]' : 'text-amber-700'
+                            }`}
+                          >
+                            {req.nationalIdVerified ? t.verifiedId : t.statusPendingReview}
+                          </span>
+                          {req.hasNationalId && (
+                            <button
+                              type="button"
+                              disabled={downloadingKey === `${req.id}_nationalId`}
+                              onClick={() => handleOwnFileDownload(req.id, 'nationalId')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-lg hover:bg-slate-100 disabled:opacity-50 transition-colors"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>{t.downloadIdBtn}</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -138,37 +199,77 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
               </div>
 
               <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
-                <h3 className="font-display text-sm font-bold text-slate-900">
-                  My Tutor Applications{' '}
-                  <span className="font-mono-nums text-slate-500 font-medium">
-                    ({myTutorProfiles.length})
-                  </span>
-                </h3>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display text-sm font-bold text-slate-900">
+                    My Tutor Applications{' '}
+                    <span className="font-mono-nums text-slate-500 font-medium">
+                      ({myTutorProfiles.length})
+                    </span>
+                  </h3>
+                  <span className="text-[11px] font-medium text-slate-500">{t.maxFileSizeBadge}</span>
+                </div>
                 {myTutorProfiles.length === 0 ? (
                   <p className="text-xs text-slate-500">No tutor applications submitted yet.</p>
                 ) : (
                   <div className="divide-y divide-slate-100">
                     {myTutorProfiles.map((tut) => (
-                      <div key={tut.id} className="py-3.5 first:pt-0 last:pb-0 flex items-center justify-between gap-4">
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-900 truncate">{tut.fullName}</p>
-                          <p className="text-xs text-slate-600 mt-0.5">
-                            {tut.villagesCovered.slice(0, 2).join(', ')} ·{' '}
-                            <span className="font-mono-nums">
-                              {tut.hourlyRateMin}–{tut.hourlyRateMax} {t.perHour}
-                            </span>
-                          </p>
-                          <p className="text-xs text-slate-500 truncate mt-0.5">
-                            {tut.languagesSpoken.join(' · ')}
-                          </p>
+                      <div key={tut.id} className="py-3.5 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          {tut.profilePhotoDataUrl ? (
+                            <img
+                              src={tut.profilePhotoDataUrl}
+                              alt={tut.fullName}
+                              className="w-11 h-11 rounded-xl object-cover object-top ring-1 ring-slate-200 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-11 h-11 rounded-xl bg-slate-100 ring-1 ring-slate-200 flex items-center justify-center text-xs font-bold text-slate-700 shrink-0">
+                              {tut.fullName.slice(0, 2).toUpperCase()}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-slate-900 truncate">{tut.fullName}</p>
+                            <p className="text-xs text-slate-600 mt-0.5">
+                              {tut.villagesCovered.slice(0, 2).join(', ')} ·{' '}
+                              <span className="font-mono-nums">
+                                {tut.hourlyRateMin}–{tut.hourlyRateMax} {t.perHour}
+                              </span>
+                            </p>
+                            <p className="text-xs text-slate-500 truncate mt-0.5">
+                              {tut.languagesSpoken.join(' · ')}
+                            </p>
+                          </div>
                         </div>
-                        <span
-                          className={`text-xs font-semibold whitespace-nowrap shrink-0 ${
-                            tut.status === 'approved' ? 'text-[#0F766E]' : 'text-amber-700'
-                          }`}
-                        >
-                          {tut.status === 'approved' ? t.statusApproved : t.statusPendingReview}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <span
+                            className={`text-xs font-semibold whitespace-nowrap ${
+                              tut.status === 'approved' ? 'text-[#0F766E]' : 'text-amber-700'
+                            }`}
+                          >
+                            {tut.status === 'approved' ? t.statusApproved : t.statusPendingReview}
+                          </span>
+                          {tut.hasNationalId && (
+                            <button
+                              type="button"
+                              disabled={downloadingKey === `${tut.id}_nationalId`}
+                              onClick={() => handleOwnFileDownload(tut.id, 'nationalId')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-lg hover:bg-slate-100 disabled:opacity-50 transition-colors"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>{t.downloadIdBtn}</span>
+                            </button>
+                          )}
+                          {tut.hasCv && (
+                            <button
+                              type="button"
+                              disabled={downloadingKey === `${tut.id}_cv`}
+                              onClick={() => handleOwnFileDownload(tut.id, 'cv')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-lg hover:bg-slate-100 disabled:opacity-50 transition-colors"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>{t.downloadCvBtn}</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>

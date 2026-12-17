@@ -67,6 +67,11 @@
         "nationalIdVerified": { "type": "boolean" },
         "cvVerified": { "type": "boolean" },
         "status": { "type": "string", "enum": ["pending_review", "approved", "paused", "rejected"] },
+        "profilePhotoDataUrl": {
+          "type": "string",
+          "maxLength": 160000,
+          "description": "Optional compressed teacher profile portrait data URL displayed on public tutor cards"
+        },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

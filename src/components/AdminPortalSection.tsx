@@ -1,16 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
-  collection,
   doc,
   getDoc,
-  getDocs,
-  limit,
-  query,
   serverTimestamp,
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
 import {
+  AlertCircle,
   ArrowLeft,
   CheckCircle2,
   Download,
@@ -33,49 +30,15 @@ import {
   type PrivateDocument,
   type TutorProfile,
 } from '../types';
-import { generateSafeId } from '../utils/fileUpload';
-
-function dataUrlToBlob(dataUrl: string): Blob | null {
-  try {
-    const commaIdx = dataUrl.indexOf(',');
-    if (commaIdx === -1) return null;
-    const header = dataUrl.slice(0, commaIdx);
-    const body = dataUrl.slice(commaIdx + 1);
-    const mimeMatch = header.match(/^data:([^;]+)/i);
-    const mimeType = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
-    const isBase64 = /;base64/i.test(header);
-
-    if (isBase64) {
-      const binary = atob(body);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      return new Blob([bytes], { type: mimeType });
-    }
-
-    const decodedText = decodeURIComponent(body);
-    return new Blob([decodedText], { type: mimeType });
-  } catch {
-    return null;
-  }
-}
-
-function decodeTextDataUrl(dataUrl: string): string | null {
-  try {
-    if (!dataUrl.startsWith('data:text/')) return null;
-    const commaIdx = dataUrl.indexOf(',');
-    if (commaIdx === -1) return null;
-    const header = dataUrl.slice(0, commaIdx);
-    const body = dataUrl.slice(commaIdx + 1);
-    if (/;base64/i.test(header)) {
-      return atob(body);
-    }
-    return decodeURIComponent(body);
-  } catch {
-    return null;
-  }
-}
+import {
+  dataUrlToBlob,
+  decodeTextDataUrl,
+  downloadDocumentDataUrl,
+  formatFileSize,
+  generateSafeId,
+  getDataUrlByteSize,
+  reassemblePrivateDocumentData,
+} from '../utils/fileUpload';
 
 interface AdminPortalSectionProps {
   t: TranslationDict;
@@ -109,6 +72,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
   const [idPdfUrl, setIdPdfUrl] = useState<string | null>(null);
   const [cvPdfUrl, setCvPdfUrl] = useState<string | null>(null);
   const [loadingDoc, setLoadingDoc] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -116,6 +80,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
     if (!inspectedDoc) {
       setIdPdfUrl(null);
       setCvPdfUrl(null);
+      setDownloadError(null);
       return;
     }
 
@@ -153,49 +118,11 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
   }, [inspectedDoc]);
 
   const handleDownloadDocument = (dataUrl: string, rawFileName: string) => {
-    const blob = dataUrlToBlob(dataUrl);
-    const mimeMatch = dataUrl.match(/^data:([^;]+)/i);
-    const actualMime = (mimeMatch ? mimeMatch[1] : '').toLowerCase();
-    const baseClean = (rawFileName || 'document').replace(/[\\/:*?"<>|]+/g, '_');
-    const stem = baseClean.replace(/\.[^/.]+$/, '') || 'document';
-
-    let downloadName = baseClean;
-    if (actualMime === 'image/jpeg') {
-      downloadName = `${stem}.jpg`;
-    } else if (actualMime === 'image/png') {
-      downloadName = `${stem}.png`;
-    } else if (actualMime === 'image/webp') {
-      downloadName = `${stem}.webp`;
-    } else if (actualMime === 'application/pdf') {
-      downloadName = `${stem}.pdf`;
-    } else if (actualMime === 'application/msword') {
-      downloadName = `${stem}.doc`;
-    } else if (
-      actualMime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-    ) {
-      downloadName = `${stem}.docx`;
-    } else if (actualMime.startsWith('text/plain')) {
-      downloadName = `${stem}.txt`;
+    setDownloadError(null);
+    const result = downloadDocumentDataUrl(dataUrl, rawFileName);
+    if (!result.ok) {
+      setDownloadError(result.error);
     }
-
-    if (blob) {
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = downloadName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
-      return;
-    }
-
-    const fallbackLink = document.createElement('a');
-    fallbackLink.href = dataUrl;
-    fallbackLink.download = downloadName;
-    document.body.appendChild(fallbackLink);
-    fallbackLink.click();
-    document.body.removeChild(fallbackLink);
   };
 
   // Direct Match Creator (Admin pairs any parent + tutor)
@@ -249,6 +176,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
   const inspectPrivateDocument = async (targetId: string) => {
     setLoadingDoc(true);
     setFeedback(null);
+    setDownloadError(null);
     try {
       const snap = await getDoc(doc(db, 'privateDocuments', targetId));
       if (!snap.exists()) {
@@ -257,53 +185,22 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
       }
 
       const rawDoc = snap.data() as Omit<PrivateDocument, 'id'>;
-      const needsChunks =
-        rawDoc.nationalIdDataUrl.startsWith('chunked://') ||
-        Boolean(rawDoc.cvDataUrl && rawDoc.cvDataUrl.startsWith('chunked://'));
-
-      if (!needsChunks) {
-        setInspectedDoc({ id: snap.id, ...rawDoc });
-        return;
-      }
-
-      const chunkSnap = await getDocs(
-        query(collection(db, 'privateDocuments', targetId, 'fileChunks'), limit(50))
+      const { nationalIdDataUrl, cvDataUrl, chunkError } = await reassemblePrivateDocumentData(
+        db,
+        targetId,
+        rawDoc,
+        { viewerUid: user?.uid, isAdmin }
       );
-      const idChunks: Array<{ index: number; data: string }> = [];
-      const cvChunks: Array<{ index: number; data: string }> = [];
 
-      chunkSnap.forEach((docSnap) => {
-        const chunk = docSnap.data() as {
-          kind?: string;
-          index?: number;
-          data?: string;
-        };
-        if (typeof chunk.data !== 'string' || typeof chunk.index !== 'number') return;
-        if (chunk.kind === 'nationalId') {
-          idChunks.push({ index: chunk.index, data: chunk.data });
-        } else if (chunk.kind === 'cv') {
-          cvChunks.push({ index: chunk.index, data: chunk.data });
-        }
-      });
-
-      const reassemble = (
-        currentUrl: string,
-        chunks: Array<{ index: number; data: string }>
-      ) => {
-        if (!currentUrl.startsWith('chunked://') || chunks.length === 0) {
-          return currentUrl;
-        }
-        return chunks
-          .sort((a, b) => a.index - b.index)
-          .map((item) => item.data)
-          .join('');
-      };
+      if (chunkError) {
+        setDownloadError(chunkError);
+      }
 
       setInspectedDoc({
         id: snap.id,
         ...rawDoc,
-        nationalIdDataUrl: reassemble(rawDoc.nationalIdDataUrl, idChunks),
-        cvDataUrl: reassemble(rawDoc.cvDataUrl, cvChunks),
+        nationalIdDataUrl,
+        cvDataUrl,
       });
     } catch (err) {
       handleFirestoreError(err, OperationType.GET, `privateDocuments/${targetId}`);
@@ -719,25 +616,38 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                       {allTutors.map((tut) => (
                         <div key={tut.id} className="py-4 first:pt-0 last:pb-0 space-y-3">
                           <div className="flex items-start justify-between gap-3">
-                            <div>
-                              <p className="text-sm font-bold text-slate-900">{tut.fullName}</p>
-                              <p className="text-xs text-slate-600 mt-0.5">
-                                {tut.villagesCovered.join(', ')} ·{' '}
-                                <span className="font-mono-nums">{tut.hourlyRateMin}–{tut.hourlyRateMax} ETB/hr</span>
-                              </p>
-                              <p className="text-xs text-slate-500 mt-0.5">
-                                Languages: {tut.languagesSpoken.join(', ')}
-                              </p>
-                              <p className="text-xs mt-1 font-medium text-slate-700">
-                                Status: <span className="text-slate-900">{tut.status}</span> · ID:{' '}
-                                <span className={tut.hasNationalId ? 'text-[#0F766E]' : 'text-red-700'}>
-                                  {tut.hasNationalId ? 'Submitted' : 'Missing'}
-                                </span>{' '}
-                                · CV:{' '}
-                                <span className={tut.hasCv ? 'text-[#0F766E]' : 'text-red-700'}>
-                                  {tut.hasCv ? 'Submitted' : 'Missing'}
-                                </span>
-                              </p>
+                            <div className="flex items-start gap-3 min-w-0">
+                              {tut.profilePhotoDataUrl ? (
+                                <img
+                                  src={tut.profilePhotoDataUrl}
+                                  alt={tut.fullName}
+                                  className="w-12 h-12 rounded-xl object-cover object-top ring-1 ring-slate-200 shrink-0 mt-0.5"
+                                />
+                              ) : (
+                                <div className="w-12 h-12 rounded-xl bg-slate-100 ring-1 ring-slate-200 flex items-center justify-center text-xs font-bold text-slate-700 shrink-0 mt-0.5">
+                                  {tut.fullName.slice(0, 2).toUpperCase()}
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <p className="text-sm font-bold text-slate-900">{tut.fullName}</p>
+                                <p className="text-xs text-slate-600 mt-0.5">
+                                  {tut.villagesCovered.join(', ')} ·{' '}
+                                  <span className="font-mono-nums">{tut.hourlyRateMin}–{tut.hourlyRateMax} ETB/hr</span>
+                                </p>
+                                <p className="text-xs text-slate-500 mt-0.5">
+                                  Languages: {tut.languagesSpoken.join(', ')}
+                                </p>
+                                <p className="text-xs mt-1 font-medium text-slate-700">
+                                  Status: <span className="text-slate-900">{tut.status}</span> · ID:{' '}
+                                  <span className={tut.hasNationalId ? 'text-[#0F766E]' : 'text-red-700'}>
+                                    {tut.hasNationalId ? 'Submitted' : 'Missing'}
+                                  </span>{' '}
+                                  · CV:{' '}
+                                  <span className={tut.hasCv ? 'text-[#0F766E]' : 'text-red-700'}>
+                                    {tut.hasCv ? 'Submitted' : 'Missing'}
+                                  </span>
+                                </p>
+                              </div>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                               {onOpenChat && !tut.ownerId.startsWith('sample_') && (
@@ -1088,8 +998,15 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                 <h3 className="font-display text-lg font-bold text-slate-900">
                   Private Verification Documents ({inspectedDoc.role})
                 </h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  ID Number: <span className="font-mono-nums font-semibold text-slate-800">{inspectedDoc.nationalIdNumber}</span>
+                <p className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span>
+                    ID Number:{' '}
+                    <span className="font-mono-nums font-semibold text-slate-800">
+                      {inspectedDoc.nationalIdNumber}
+                    </span>
+                  </span>
+                  <span aria-hidden="true" className="text-slate-300">·</span>
+                  <span className="font-semibold text-[#0F766E]">{t.maxFileSizeBadge}</span>
                 </p>
               </div>
               <button
@@ -1100,6 +1017,13 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {downloadError && (
+              <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-xs text-red-900">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <span>{downloadError}</span>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs pb-4 border-b border-slate-100">
               <div>
@@ -1120,6 +1044,11 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-semibold text-slate-800">
                   National ID Card ({inspectedDoc.nationalIdFileName})
+                  {getDataUrlByteSize(inspectedDoc.nationalIdDataUrl) > 0 && (
+                    <span className="ml-1.5 font-mono-nums font-normal text-slate-500">
+                      · {formatFileSize(getDataUrlByteSize(inspectedDoc.nationalIdDataUrl))}
+                    </span>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -1140,8 +1069,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                 </button>
               </div>
 
-              {inspectedDoc.nationalIdDataUrl.startsWith('data:image/') ||
-              inspectedDoc.nationalIdMimeType.startsWith('image/') ? (
+              {inspectedDoc.nationalIdDataUrl.startsWith('data:image/') ? (
                 <img
                   src={inspectedDoc.nationalIdDataUrl}
                   alt="Submitted National ID"
@@ -1164,7 +1092,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                 <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 space-y-1.5">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900">
                     <FileText className="w-3.5 h-3.5" />
-                    <span>Upload Receipt (file was larger than 185 KB, so only receipt metadata was stored)</span>
+                    <span>Legacy Upload Receipt (submitted before 3 MB file storage was enabled)</span>
                   </div>
                   <pre className="text-xs text-slate-700 whitespace-pre-wrap font-sans">
                     {decodeTextDataUrl(inspectedDoc.nationalIdDataUrl)}
@@ -1183,6 +1111,11 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-semibold text-slate-800">
                     Tutor CV ({inspectedDoc.cvFileName})
+                    {getDataUrlByteSize(inspectedDoc.cvDataUrl) > 0 && (
+                      <span className="ml-1.5 font-mono-nums font-normal text-slate-500">
+                        · {formatFileSize(getDataUrlByteSize(inspectedDoc.cvDataUrl))}
+                      </span>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -1200,8 +1133,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                   </button>
                 </div>
 
-                {inspectedDoc.cvDataUrl.startsWith('data:image/') ||
-                inspectedDoc.cvMimeType.startsWith('image/') ? (
+                {inspectedDoc.cvDataUrl.startsWith('data:image/') ? (
                   <img
                     src={inspectedDoc.cvDataUrl}
                     alt="Submitted Tutor CV"
@@ -1224,7 +1156,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                   <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 space-y-1.5">
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900">
                       <FileText className="w-3.5 h-3.5" />
-                      <span>Upload Receipt (file was larger than 185 KB, so only receipt metadata was stored)</span>
+                      <span>Legacy Upload Receipt (submitted before 3 MB file storage was enabled)</span>
                     </div>
                     <pre className="text-xs text-slate-700 whitespace-pre-wrap font-sans">
                       {decodeTextDataUrl(inspectedDoc.cvDataUrl)}
