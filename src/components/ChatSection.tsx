@@ -1,34 +1,36 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
+  deleteDoc,
   doc,
   limit,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import {
   ArrowLeft,
+  Lock,
   MessageSquare,
   Send,
   ShieldCheck,
+  Trash2,
   UserCheck,
-  Users,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { formatGradeLabel, type TranslationDict } from '../i18n/translations';
-import type {
-  ChatMessage,
-  ChatSenderRole,
-  ChatTarget,
-  Language,
-  MatchAgreement,
-  ParentRequest,
-  SupportThread,
-  TutorProfile,
+import { type TranslationDict } from '../i18n/translations';
+import {
+  type ChatMessage,
+  type ChatSenderRole,
+  type ChatTarget,
+  type Language,
+  type ParentRequest,
+  type SupportThread,
+  type TutorProfile,
 } from '../types';
 import { generateSafeId } from '../utils/fileUpload';
 
@@ -39,10 +41,8 @@ interface ChatSectionProps {
   isAdmin: boolean;
   myParentRequests: ParentRequest[];
   myTutorProfiles: TutorProfile[];
-  myMatches: MatchAgreement[];
   allParents: ParentRequest[];
   allTutors: TutorProfile[];
-  allMatches: MatchAgreement[];
   initialTarget: ChatTarget | null;
   onSignIn: () => void;
   onBack?: () => void;
@@ -59,15 +59,12 @@ function formatMessageTime(ts: unknown): string {
 
 export const ChatSection: React.FC<ChatSectionProps> = ({
   t,
-  lang,
   user,
   isAdmin,
   myParentRequests,
   myTutorProfiles,
-  myMatches,
   allParents,
   allTutors,
-  allMatches,
   initialTarget,
   onSignIn,
   onBack,
@@ -78,7 +75,9 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [draftText, setDraftText] = useState('');
   const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [recipientPickUid, setRecipientPickUid] = useState('');
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -88,25 +87,19 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
     }
   }, [initialTarget]);
 
-  const visibleMatches = useMemo(() => {
-    if (!isAdmin) return myMatches;
-    const merged = new Map<string, MatchAgreement>();
-    allMatches.forEach((m) => merged.set(m.id, m));
-    myMatches.forEach((m) => merged.set(m.id, m));
-    return Array.from(merged.values());
-  }, [isAdmin, allMatches, myMatches]);
-
-  // Default selection when logged in
+  // Default selection when logged in: Coordinator Support ONLY
   useEffect(() => {
     if (!user || !user.emailVerified) {
       setSelectedTarget(null);
       return;
     }
     if (!selectedTarget) {
+      if (initialTarget) {
+        setSelectedTarget(initialTarget);
+        return;
+      }
       if (isAdmin) {
-        if (visibleMatches.length > 0) {
-          setSelectedTarget({ kind: 'match', matchId: visibleMatches[0].id });
-        } else if (supportThreads.length > 0) {
+        if (supportThreads.length > 0) {
           setSelectedTarget({
             kind: 'support',
             threadId: supportThreads[0].id,
@@ -127,7 +120,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
     user,
     isAdmin,
     selectedTarget,
-    visibleMatches,
+    initialTarget,
     supportThreads,
     myTutorProfiles.length,
     myParentRequests.length,
@@ -184,26 +177,25 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
     return () => unsub();
   }, [user, isAdmin]);
 
-  // Subscribe to real-time messages in active chat room
+  // Subscribe to real-time messages in active Coordinator Support thread
   useEffect(() => {
     if (!user || !user.emailVerified || !selectedTarget) {
       setMessages([]);
       return;
     }
 
+    // Non-admins can ONLY access their own threadId == user.uid
+    if (!isAdmin && selectedTarget.threadId !== user.uid) {
+      setMessages([]);
+      return;
+    }
+
     setLoadingMessages(true);
-    setSendError(null);
+    setActionError(null);
+    setConfirmDeleteId(null);
 
-    const path =
-      selectedTarget.kind === 'match'
-        ? `matchAgreements/${selectedTarget.matchId}/messages`
-        : `supportThreads/${selectedTarget.threadId}/messages`;
-
-    const colRef =
-      selectedTarget.kind === 'match'
-        ? collection(db, 'matchAgreements', selectedTarget.matchId, 'messages')
-        : collection(db, 'supportThreads', selectedTarget.threadId, 'messages');
-
+    const path = `supportThreads/${selectedTarget.threadId}/messages`;
+    const colRef = collection(db, 'supportThreads', selectedTarget.threadId, 'messages');
     const q = query(colRef, orderBy('createdAt', 'desc'), limit(100));
 
     const unsub = onSnapshot(
@@ -225,11 +217,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
     );
 
     return () => unsub();
-  }, [
-    user,
-    selectedTarget?.kind,
-    selectedTarget?.kind === 'match' ? selectedTarget.matchId : selectedTarget?.threadId,
-  ]);
+  }, [user, isAdmin, selectedTarget?.threadId]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -263,22 +251,25 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
     return Array.from(map.values());
   }, [isAdmin, allParents, allTutors]);
 
-  const activeMatch =
-    selectedTarget?.kind === 'match'
-      ? visibleMatches.find((m) => m.id === selectedTarget.matchId) || null
-      : null;
-
   const activeSupportMeta =
-    selectedTarget?.kind === 'support'
+    selectedTarget
       ? supportThreads.find((th) => th.id === selectedTarget.threadId) || null
       : null;
 
-  const resolveSenderName = (): string => {
+  const resolveSenderRole = (): ChatSenderRole => {
+    if (isAdmin) return 'admin';
+    if (myTutorProfiles.length > 0 && myParentRequests.length === 0) return 'tutor';
+    return 'parent';
+  };
+
+  const resolveSenderName = (role: ChatSenderRole): string => {
     if (!user) return 'Member';
     if (isAdmin) return 'Endalamaw (Coordinator)';
-    if (activeMatch) {
-      if (activeMatch.parentOwnerId === user.uid) return activeMatch.parentDisplayName;
-      if (activeMatch.tutorOwnerId === user.uid) return activeMatch.tutorDisplayName;
+    if (role === 'parent' && myParentRequests[0]?.parentFirstName) {
+      return myParentRequests[0].parentFirstName.slice(0, 100);
+    }
+    if (role === 'tutor' && myTutorProfiles[0]?.fullName) {
+      return myTutorProfiles[0].fullName.slice(0, 100);
     }
     return (
       user.displayName ||
@@ -289,98 +280,70 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
     ).slice(0, 100);
   };
 
-  const resolveSenderRole = (): ChatSenderRole => {
-    if (isAdmin) return 'admin';
-    if (activeMatch && user) {
-      if (activeMatch.parentOwnerId === user.uid) return 'parent';
-      if (activeMatch.tutorOwnerId === user.uid) return 'tutor';
-    }
-    if (myTutorProfiles.length > 0 && myParentRequests.length === 0) return 'tutor';
-    return 'parent';
-  };
-
   const handleSendMessage = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!user || !user.emailVerified || !selectedTarget) return;
+    if (!isAdmin && selectedTarget.threadId !== user.uid) return;
 
     const trimmed = draftText.trim();
     if (!trimmed || sending) return;
 
     const text = trimmed.slice(0, 1200);
     const msgId = generateSafeId('msg');
-    const senderName = resolveSenderName();
     const senderRole = resolveSenderRole();
+    const senderName = resolveSenderName(senderRole);
+    const threadId = selectedTarget.threadId;
 
     setSending(true);
-    setSendError(null);
+    setActionError(null);
     setDraftText('');
 
     try {
       const batch = writeBatch(db);
+      const threadRef = doc(db, 'supportThreads', threadId);
+      const msgRef = doc(db, 'supportThreads', threadId, 'messages', msgId);
 
-      if (selectedTarget.kind === 'match') {
-        const msgRef = doc(
-          db,
-          'matchAgreements',
-          selectedTarget.matchId,
-          'messages',
-          msgId
-        );
-        batch.set(msgRef, {
-          matchId: selectedTarget.matchId,
-          senderUid: user.uid,
-          senderName,
-          senderRole,
-          text,
-          createdAt: serverTimestamp(),
+      const defaultName =
+        activeSupportMeta?.userDisplayName ||
+        selectedTarget.userDisplayName ||
+        (threadId === user.uid
+          ? user.displayName || user.email?.split('@')[0] || 'Member'
+          : 'Applicant');
+
+      const defaultRole =
+        activeSupportMeta?.userRole ||
+        selectedTarget.userRole ||
+        (myTutorProfiles.length > 0 && myParentRequests.length === 0 ? 'tutor' : 'parent');
+
+      if (activeSupportMeta) {
+        batch.update(threadRef, {
+          userDisplayName: defaultName.slice(0, 100),
+          userRole: defaultRole,
+          lastMessageText: text.slice(0, 240),
+          lastSenderRole: senderRole,
+          updatedAt: serverTimestamp(),
         });
       } else {
-        const threadId = selectedTarget.threadId;
-        const threadRef = doc(db, 'supportThreads', threadId);
-        const msgRef = doc(db, 'supportThreads', threadId, 'messages', msgId);
-
-        const defaultName =
-          activeSupportMeta?.userDisplayName ||
-          selectedTarget.userDisplayName ||
-          (threadId === user.uid
-            ? user.displayName || user.email?.split('@')[0] || 'Member'
-            : 'Applicant');
-
-        const defaultRole =
-          activeSupportMeta?.userRole ||
-          selectedTarget.userRole ||
-          (myTutorProfiles.length > 0 && myParentRequests.length === 0 ? 'tutor' : 'parent');
-
-        if (activeSupportMeta) {
-          batch.update(threadRef, {
-            userDisplayName: defaultName.slice(0, 100),
-            userRole: defaultRole,
-            lastMessageText: text.slice(0, 240),
-            lastSenderRole: senderRole,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          batch.set(threadRef, {
-            ownerId: threadId,
-            userDisplayName: defaultName.slice(0, 100),
-            userRole: defaultRole,
-            lastMessageText: text.slice(0, 240),
-            lastSenderRole: senderRole,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-
-        batch.set(msgRef, {
-          threadId,
+        batch.set(threadRef, {
           ownerId: threadId,
-          senderUid: user.uid,
-          senderName,
-          senderRole,
-          text,
+          userDisplayName: defaultName.slice(0, 100),
+          userRole: defaultRole,
+          lastMessageText: text.slice(0, 240),
+          lastSenderRole: senderRole,
           createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
         });
       }
+
+      batch.set(msgRef, {
+        threadId,
+        ownerId: threadId,
+        senderUid: user.uid,
+        senderName,
+        senderRole,
+        text,
+        createdAt: serverTimestamp(),
+      });
 
       await batch.commit();
     } catch (err) {
@@ -389,15 +352,67 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
         handleFirestoreError(
           err,
           OperationType.WRITE,
-          selectedTarget.kind === 'match'
-            ? `matchAgreements/${selectedTarget.matchId}/messages/${msgId}`
-            : `supportThreads/${selectedTarget.threadId}/messages/${msgId}`
+          `supportThreads/${threadId}/messages/${msgId}`
         );
       } catch (wrapped) {
-        setSendError(wrapped instanceof Error ? wrapped.message : 'Failed to send message.');
+        setActionError(wrapped instanceof Error ? wrapped.message : 'Failed to send message.');
       }
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleDeleteMessage = async (msg: ChatMessage) => {
+    if (!user || !user.emailVerified || !selectedTarget) return;
+    const canDelete =
+      isAdmin || (msg.senderUid === user.uid && selectedTarget.threadId === user.uid);
+    if (!canDelete || deletingId) return;
+
+    const threadId = selectedTarget.threadId;
+    setDeletingId(msg.id);
+    setActionError(null);
+
+    try {
+      await deleteDoc(doc(db, 'supportThreads', threadId, 'messages', msg.id));
+      setConfirmDeleteId(null);
+
+      // Update sidebar preview if the deleted message was the latest one
+      const isLatest =
+        messages.length > 0 && messages[messages.length - 1].id === msg.id;
+      if (isLatest && activeSupportMeta) {
+        const remaining = messages.filter((m) => m.id !== msg.id);
+        const prev = remaining[remaining.length - 1];
+        const fallbackUserRole =
+          activeSupportMeta.userRole === 'tutor' ? 'tutor' : 'parent';
+        const nextSenderRole: ChatSenderRole =
+          prev && (isAdmin || prev.senderRole !== 'admin')
+            ? prev.senderRole
+            : fallbackUserRole;
+
+        try {
+          await updateDoc(doc(db, 'supportThreads', threadId), {
+            userDisplayName: activeSupportMeta.userDisplayName,
+            userRole: activeSupportMeta.userRole,
+            lastMessageText: prev ? prev.text.slice(0, 240) : '',
+            lastSenderRole: nextSenderRole,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Best-effort thread preview update
+        }
+      }
+    } catch (err) {
+      try {
+        handleFirestoreError(
+          err,
+          OperationType.DELETE,
+          `supportThreads/${threadId}/messages/${msg.id}`
+        );
+      } catch (wrapped) {
+        setActionError(wrapped instanceof Error ? wrapped.message : 'Failed to delete message.');
+      }
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -440,11 +455,16 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
           </div>
         )}
 
-        <div className="space-y-2 mb-8">
+        <div className="space-y-2 mb-6">
           <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
             {t.chatTitle}
           </h2>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed">{t.chatSubtitle}</p>
+        </div>
+
+        <div className="mb-6 p-3.5 bg-white border border-slate-200/90 rounded-xl flex items-center gap-2.5 text-xs text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.02)]">
+          <Lock className="w-4 h-4 text-[#0F766E] shrink-0" />
+          <span>{t.chatPolicyBanner}</span>
         </div>
 
         {!user ? (
@@ -464,15 +484,15 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
             <aside className="lg:col-span-4 bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden flex flex-col">
               <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
                 <span className="font-display text-sm font-bold text-slate-900">
-                  Conversations
+                  {isAdmin ? 'Parent & Tutor Inbox' : t.chatCoordinatorSupportTitle}
                 </span>
                 <span className="text-xs font-mono-nums text-slate-500">
-                  {visibleMatches.length + (isAdmin ? supportThreads.length : 1)}
+                  {isAdmin ? supportThreads.length : 1}
                 </span>
               </div>
 
-              <div className="divide-y divide-slate-100 overflow-y-auto max-h-[540px]">
-                {/* For Parent / Tutor: Pinned Direct Coordinator Support */}
+              <div className="divide-y divide-slate-100 overflow-y-auto max-h-[560px]">
+                {/* For Parent / Tutor: Pinned Direct Coordinator Support ONLY */}
                 {!isAdmin && (
                   <button
                     type="button"
@@ -488,7 +508,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                       })
                     }
                     className={`w-full text-left px-5 py-4 transition-colors flex items-start gap-3 ${
-                      selectedTarget?.kind === 'support' && selectedTarget.threadId === user.uid
+                      selectedTarget?.threadId === user.uid
                         ? 'bg-emerald-50/80 border-l-4 border-[#0F766E]'
                         : 'hover:bg-slate-50'
                     }`}
@@ -550,8 +570,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                 {/* Admin Support Inbox Threads */}
                 {isAdmin &&
                   supportThreads.map((th) => {
-                    const active =
-                      selectedTarget?.kind === 'support' && selectedTarget.threadId === th.id;
+                    const active = selectedTarget?.threadId === th.id;
                     return (
                       <button
                         key={th.id}
@@ -587,37 +606,6 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                       </button>
                     );
                   })}
-
-                {/* 3-Way Match Group Chats */}
-                {visibleMatches.map((m) => {
-                  const active =
-                    selectedTarget?.kind === 'match' && selectedTarget.matchId === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setSelectedTarget({ kind: 'match', matchId: m.id })}
-                      className={`w-full text-left px-5 py-4 transition-colors flex items-start gap-3 ${
-                        active ? 'bg-emerald-50/80 border-l-4 border-[#0F766E]' : 'hover:bg-slate-50'
-                      }`}
-                    >
-                      <div className="p-2 rounded-xl bg-amber-50 text-amber-800 shrink-0 mt-0.5">
-                        <Users className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-bold text-slate-900 truncate">
-                          {m.parentDisplayName} ↔ {m.tutorDisplayName}
-                        </p>
-                        <p className="text-xs text-slate-600 truncate mt-0.5">
-                          {m.studentName} · {formatGradeLabel(m.gradeLevel, lang)} · {m.village}
-                        </p>
-                        <p className="text-[11px] font-medium text-[#0F766E] mt-1">
-                          {t.chatMatchGroupBadge} · {m.status}
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })}
               </div>
             </aside>
 
@@ -634,28 +622,18 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                   <div className="px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h3 className="font-display text-base font-bold text-slate-900">
-                        {selectedTarget.kind === 'match'
-                          ? activeMatch
-                            ? `${activeMatch.parentDisplayName} ↔ ${activeMatch.tutorDisplayName} (+ Admin)`
-                            : 'Match Chat'
-                          : isAdmin
-                            ? activeSupportMeta?.userDisplayName ||
-                              selectedTarget.userDisplayName ||
-                              'Direct Applicant Chat'
-                            : t.chatCoordinatorSupportTitle}
+                        {isAdmin
+                          ? activeSupportMeta?.userDisplayName ||
+                            selectedTarget.userDisplayName ||
+                            'Direct Applicant Chat'
+                          : t.chatCoordinatorSupportTitle}
                       </h3>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        {selectedTarget.kind === 'match'
-                          ? activeMatch
-                            ? `${activeMatch.studentName} · ${formatGradeLabel(activeMatch.gradeLevel, lang)} · ${activeMatch.village} · ${activeMatch.agreedHourlyRate} ${t.perHour}`
-                            : t.chatMatchGroupBadge
-                          : t.chatCoordinatorSupportSub}
+                        {t.chatCoordinatorSupportSub}
                       </p>
                     </div>
                     <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 text-[#0F766E] border border-emerald-200/80">
-                      {selectedTarget.kind === 'match'
-                        ? t.chatMatchGroupBadge
-                        : t.chatDirectSupportBadge}
+                      {t.chatDirectSupportBadge}
                     </span>
                   </div>
 
@@ -672,6 +650,12 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                     ) : (
                       messages.map((msg) => {
                         const mine = msg.senderUid === user.uid;
+                        const canDelete =
+                          isAdmin ||
+                          (msg.senderUid === user.uid && selectedTarget.threadId === user.uid);
+                        const isConfirming = confirmDeleteId === msg.id;
+                        const isDeleting = deletingId === msg.id;
+
                         return (
                           <div
                             key={msg.id}
@@ -685,7 +669,43 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                               <span className="text-[11px] font-mono-nums text-slate-400">
                                 {formatMessageTime(msg.createdAt)}
                               </span>
+
+                              {canDelete && !isConfirming && (
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={() => setConfirmDeleteId(msg.id)}
+                                  title={t.chatDeleteMsgBtn}
+                                  aria-label={t.chatDeleteMsgBtn}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors disabled:opacity-40"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>{t.chatDeleteMsgBtn}</span>
+                                </button>
+                              )}
+
+                              {canDelete && isConfirming && (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isDeleting}
+                                    onClick={() => handleDeleteMessage(msg)}
+                                    className="px-2 py-0.5 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md transition-colors disabled:opacity-50"
+                                  >
+                                    {isDeleting ? '...' : t.chatConfirmDeleteBtn}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isDeleting}
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="px-2 py-0.5 text-[11px] font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors"
+                                  >
+                                    {t.chatCancelBtn}
+                                  </button>
+                                </div>
+                              )}
                             </div>
+
                             <div
                               className={`max-w-[85%] sm:max-w-[75%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap break-words ${
                                 mine
@@ -702,9 +722,9 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                     <div ref={messagesEndRef} />
                   </div>
 
-                  {sendError && (
+                  {actionError && (
                     <div className="px-6 py-2 bg-red-50 border-t border-red-200 text-xs text-red-800">
-                      {sendError}
+                      {actionError}
                     </div>
                   )}
 

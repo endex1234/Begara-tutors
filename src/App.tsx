@@ -466,10 +466,8 @@ function BirhanTutorsApp() {
               isAdmin={isAdmin}
               myParentRequests={myParentRequests}
               myTutorProfiles={myTutorProfiles}
-              myMatches={myMatches}
               allParents={adminParents}
               allTutors={adminTutors}
-              allMatches={adminMatches}
               initialTarget={chatTarget}
               onSignIn={handleSignIn}
               onBack={goHomeTop}

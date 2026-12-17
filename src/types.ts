@@ -182,17 +182,12 @@ export interface ChatMessage {
   createdAt?: unknown;
 }
 
-export type ChatTarget =
-  | {
-      kind: 'match';
-      matchId: string;
-    }
-  | {
-      kind: 'support';
-      threadId: string;
-      userDisplayName?: string;
-      userRole?: 'parent' | 'tutor' | 'user';
-    };
+export type ChatTarget = {
+  kind: 'support';
+  threadId: string;
+  userDisplayName?: string;
+  userRole?: 'parent' | 'tutor' | 'user';
+};
 
 export const SAMPLE_TUTOR: TutorProfile = {
   id: 'sample_tutor_endalamaw',

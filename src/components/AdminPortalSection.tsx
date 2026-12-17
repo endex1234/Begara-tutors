@@ -897,14 +897,38 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
 
                             <div className="flex flex-wrap items-center gap-2">
                               {onOpenChat && (
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenChat({ kind: 'match', matchId: match.id })}
-                                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors"
-                                >
-                                  <MessageSquare className="w-3.5 h-3.5" />
-                                  <span>3-Way Chat</span>
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onOpenChat({
+                                        kind: 'support',
+                                        threadId: match.parentOwnerId,
+                                        userDisplayName: `${match.parentDisplayName} (Parent)`,
+                                        userRole: 'parent',
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors"
+                                  >
+                                    <MessageSquare className="w-3.5 h-3.5" />
+                                    <span>Chat Parent</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onOpenChat({
+                                        kind: 'support',
+                                        threadId: match.tutorOwnerId,
+                                        userDisplayName: `${match.tutorDisplayName} (Tutor)`,
+                                        userRole: 'tutor',
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors"
+                                  >
+                                    <MessageSquare className="w-3.5 h-3.5" />
+                                    <span>Chat Tutor</span>
+                                  </button>
+                                </>
                               )}
                               <button
                                 type="button"

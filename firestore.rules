@@ -242,30 +242,6 @@ service cloud.firestore {
       && data.createdAt is timestamp;
     }
 
-    // Validation Blueprint: MatchChatMessage
-    function isValidMatchMessage(data) {
-      return data.keys().hasAll([
-        'matchId', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'
-      ]) && data.keys().hasOnly([
-        'matchId', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'
-      ])
-      && isValidId(data.matchId)
-      && isValidId(data.senderUid)
-      && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
-      && data.senderRole in ['parent', 'tutor', 'admin']
-      && data.text is string && data.text.size() >= 1 && data.text.size() <= 1200
-      && data.createdAt is timestamp;
-    }
-
-    function isMatchParticipant(matchId) {
-      return isAdmin() || (
-        exists(/databases/$(database)/documents/matchAgreements/$(matchId)) && (
-          get(/databases/$(database)/documents/matchAgreements/$(matchId)).data.parentOwnerId == request.auth.uid ||
-          get(/databases/$(database)/documents/matchAgreements/$(matchId)).data.tutorOwnerId == request.auth.uid
-        )
-      );
-    }
-
     // Admins collection
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isSignedIn() && request.auth.uid == adminId && isAdmin();
@@ -501,41 +477,13 @@ service cloud.firestore {
 
       allow delete: if isValidId(matchId) && isAdmin();
 
-      // Three-way chat messages between matched Parent, Tutor, and Admin
+      // Parents and tutors cannot message each other via match chat
       match /messages/{messageId} {
-        allow get: if isValidId(matchId)
-          && isValidId(messageId)
-          && isSignedIn()
-          && isMatchParticipant(matchId);
-
-        allow list: if isValidId(matchId)
-          && isSignedIn()
-          && isMatchParticipant(matchId);
-
-        allow create: if isValidId(matchId)
-          && isValidId(messageId)
-          && isSignedIn()
-          && isValidMatchMessage(incoming())
-          && incoming().matchId == matchId
-          && incoming().senderUid == request.auth.uid
-          && incoming().createdAt == request.time
-          && exists(/databases/$(database)/documents/matchAgreements/$(matchId))
-          && (
-            (incoming().senderRole == 'admin' && isAdmin()) ||
-            (incoming().senderRole == 'parent' && get(/databases/$(database)/documents/matchAgreements/$(matchId)).data.parentOwnerId == request.auth.uid) ||
-            (incoming().senderRole == 'tutor' && get(/databases/$(database)/documents/matchAgreements/$(matchId)).data.tutorOwnerId == request.auth.uid)
-          );
-
-        allow update: if false;
-
-        allow delete: if isValidId(matchId)
-          && isValidId(messageId)
-          && isSignedIn()
-          && (existing().senderUid == request.auth.uid || isAdmin());
+        allow read, write: if false;
       }
     }
 
-    // Direct support threads (Parent <-> Admin or Tutor <-> Admin)
+    // Direct support threads (Parent <-> Admin or Tutor <-> Admin ONLY)
     match /supportThreads/{threadId} {
       allow get: if isValidId(threadId) && isSignedIn() && (
         threadId == request.auth.uid ||
@@ -598,6 +546,7 @@ service cloud.firestore {
           && incoming().ownerId == threadId
           && incoming().senderUid == request.auth.uid
           && (incoming().senderRole != 'admin' || isAdmin())
+          && (threadId == request.auth.uid || isAdmin())
           && incoming().createdAt == request.time
           && existsAfter(/databases/$(database)/documents/supportThreads/$(threadId))
           && (
@@ -610,7 +559,19 @@ service cloud.firestore {
         allow delete: if isValidId(threadId)
           && isValidId(messageId)
           && isSignedIn()
-          && (existing().senderUid == request.auth.uid || isAdmin());
+          && (
+            isAdmin() ||
+            (threadId == request.auth.uid && existing().senderUid == request.auth.uid)
+          );
+      }
+    }
+
+    // Parents and tutors cannot message each other directly
+    match /directChats/{chatId} {
+      allow read, write: if false;
+
+      match /messages/{messageId} {
+        allow read, write: if false;
       }
     }
 

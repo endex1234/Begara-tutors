@@ -243,7 +243,18 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                         {onOpenChat && (
                           <button
                             type="button"
-                            onClick={() => onOpenChat({ kind: 'match', matchId: match.id })}
+                            onClick={() =>
+                              onOpenChat({
+                                kind: 'support',
+                                threadId: user.uid,
+                                userDisplayName:
+                                  user.displayName || user.email?.split('@')[0] || 'Member',
+                                userRole:
+                                  myTutorProfiles.length > 0 && myParentRequests.length === 0
+                                    ? 'tutor'
+                                    : 'parent',
+                              })
+                            }
                             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
