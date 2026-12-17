@@ -18,6 +18,8 @@ import {
 } from './firebase';
 import { TRANSLATIONS } from './i18n/translations';
 import {
+  SAMPLE_BABY_STUDENT_REQUEST,
+  SAMPLE_TUTOR,
   type ChatTarget,
   type Language,
   type MatchAgreement,
@@ -35,6 +37,7 @@ import { AgreementsSection } from './components/AgreementsSection';
 import { ChatSection } from './components/ChatSection';
 import { AdminPortalSection } from './components/AdminPortalSection';
 import { MatchProposalModal } from './components/MatchProposalModal';
+import { AssistantChatbot } from './components/AssistantChatbot';
 
 function BirhanTutorsApp() {
   const [lang, setLang] = useState<Language>(() => {
@@ -556,6 +559,26 @@ function BirhanTutorsApp() {
         onSuccess={refreshAll}
         onGoParentForm={() => navigateToSection('parent-apply')}
         onGoTutorForm={() => navigateToSection('tutor-apply')}
+      />
+
+      <AssistantChatbot
+        t={t}
+        lang={lang}
+        isAdmin={isAdmin}
+        tutors={
+          isAdmin && adminTutors.length > 0
+            ? adminTutors
+            : publicTutors.some((item) => item.id === SAMPLE_TUTOR.id)
+              ? publicTutors
+              : [SAMPLE_TUTOR, ...publicTutors]
+        }
+        parentRequests={
+          isAdmin && adminParents.length > 0
+            ? adminParents
+            : publicParents.some((item) => item.id === SAMPLE_BABY_STUDENT_REQUEST.id)
+              ? publicParents
+              : [SAMPLE_BABY_STUDENT_REQUEST, ...publicParents]
+        }
       />
     </div>
   );

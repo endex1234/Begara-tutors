@@ -158,6 +158,14 @@ export interface TranslationDict {
   tutorPhotoLabel: string;
   tutorPhotoHint: string;
   removePhotoBtn: string;
+  assistantTriggerBtn: string;
+  assistantTitle: string;
+  assistantWelcome: string;
+  assistantPlaceholder: string;
+  assistantThinking: string;
+  assistantPrompt1: string;
+  assistantPrompt2: string;
+  assistantPrompt3: string;
 }
 
 export const TRANSLATIONS: Record<Language, TranslationDict> = {
@@ -312,6 +320,14 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     tutorPhotoLabel: 'Teacher Profile Photo (Optional)',
     tutorPhotoHint: 'Upload a clear portrait photo (JPG, PNG, or WEBP, up to 3 MB) displayed on your directory card.',
     removePhotoBtn: 'Remove Photo',
+    assistantTriggerBtn: 'Ask Info Bot',
+    assistantTitle: 'Tutors & Parents Info Bot',
+    assistantWelcome: 'Ask me about available tutors, subjects, grades (KG 1–G12), hourly ETB rates, villages, or parent requests.',
+    assistantPlaceholder: 'Ask about tutors or parent requests...',
+    assistantThinking: 'Checking directory...',
+    assistantPrompt1: 'Which tutors are available in Jemo or Ayertena?',
+    assistantPrompt2: 'What parent tutoring requests and budgets are open right now?',
+    assistantPrompt3: 'Which tutors teach Mathematics or KG 1–3?',
   },
 
   am: {
@@ -465,6 +481,14 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     tutorPhotoLabel: 'የመምህር ፕሮፋይል ፎቶ (አማራጭ)',
     tutorPhotoHint: 'በማውጫው ላይ የሚታይ ግልጽ የፕሮፋይል ፎቶ ይምረጡ (JPG, PNG, WEBP እስከ 3 MB)።',
     removePhotoBtn: 'ፎቶ አጥፋ',
+    assistantTriggerBtn: 'መረጃ ጠይቅ (Bot)',
+    assistantTitle: 'የመምህራን እና ወላጆች መረጃ ቦት',
+    assistantWelcome: 'ስለ ዝግጁ መምህራን፣ ትምህርቶች፣ ክፍሎች (KG 1–12ኛ)፣ የሰዓት ክፍያ፣ ሰፈሮች ወይም የወላጅ ጥያቄዎች ይጠይቁኝ።',
+    assistantPlaceholder: 'ስለ መምህራን ወይም ወላጆች ይጠይቁ...',
+    assistantThinking: 'መረጃ በመፈለግ ላይ...',
+    assistantPrompt1: 'በጀሞ ወይም በአየር ጤና የሚገኙ መምህራን እነማን ናቸው?',
+    assistantPrompt2: 'አሁን ክፍት የሆኑ የወላጅ ጥያቄዎች እና በጀቶች ምንድን ናቸው?',
+    assistantPrompt3: 'ሒሳብ ወይም KG 1–3 የሚያስተምሩ መምህራን እነማን ናቸው?',
   },
 
   om: {
@@ -618,6 +642,14 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     tutorPhotoLabel: 'Suuraa Piroofaayilii Barsiisaa (Filannoo)',
     tutorPhotoHint: 'Suuraa ifaa kaardii galmee keessan irratti mul’atu ol kaa’aa (JPG, PNG, WEBP hanga 3 MB).',
     removePhotoBtn: 'Suuraa Haqi',
+    assistantTriggerBtn: 'Odeeffannoo Gaafadhu',
+    assistantTitle: 'Bootii Odeeffannoo Barsiisaa & Maatii',
+    assistantWelcome: 'Waa’ee barsiisota jiranii, gosa barumsaa, kutaa (KG 1–G12), gatii sa’aatii fi gaaffii maatii na gaafadhaa.',
+    assistantPlaceholder: 'Waa’ee barsiisotaa ykn maatii gaafadhu...',
+    assistantThinking: 'Galmee sakatta’aa jira...',
+    assistantPrompt1: 'Barsiisonni Jemo ykn Ayertena keessa jiran eenyufa’i?',
+    assistantPrompt2: 'Gaaffiin maatii fi bajanni amma banaa ta’e maali?',
+    assistantPrompt3: 'Barsiisonni Herrega ykn KG 1–3 barsiisan eenyufa’i?',
   },
 
   ti: {
@@ -771,6 +803,14 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     tutorPhotoLabel: 'ስእሊ ፕሮፋይል መምህር (ኣማራጺ)',
     tutorPhotoHint: 'ኣብ ዝርዝር መምህራን ዝርአ ንጹር ስእሊ ጽዓኑ (JPG, PNG, WEBP ክሳብ 3 MB)።',
     removePhotoBtn: 'ስእሊ ኣወግድ',
+    assistantTriggerBtn: 'ሓበሬታ ሕተት (Bot)',
+    assistantTitle: 'ቦት ሓበሬታ መምህራንን ወለድን',
+    assistantWelcome: 'ብዛዕባ ድሉዋት መምህራን፣ ትምህርታት፣ ክፍልታት (KG 1–G12)፣ ክፍሊት ሰዓትን ጠለባት ወለድን ሕተቱኒ።',
+    assistantPlaceholder: 'ብዛዕባ መምህራን ወይ ወለዲ ጽሓፍ...',
+    assistantThinking: 'ሓበሬታ የናዲ ኣሎ...',
+    assistantPrompt1: 'ኣብ ጀሞ ወይ ኣየር ጤና ዝርከቡ መምህራን መን እዮም?',
+    assistantPrompt2: 'ሕጂ ክፉታት ዝኾኑ ጠለባት ወለድን ባጀትን እንታይ እዮም?',
+    assistantPrompt3: 'ሒሳብ ወይ KG 1–3 ዝምህሩ መምህራን መን እዮም?',
   },
 };
 
