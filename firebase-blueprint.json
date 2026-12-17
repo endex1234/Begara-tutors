@@ -306,6 +306,18 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "materialId", "index", "data", "createdAt"]
+    },
+    "StudyUploadUsage": {
+      "title": "StudyUploadUsage",
+      "description": "Tracks the per-user personal file upload count (maximum 2 uploads) for the Learn Online AI Study Bot.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "uploadCount", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -348,6 +360,10 @@
     "/studyMaterials/{materialId}/fileChunks/{chunkId}": {
       "schema": { "$ref": "#/entities/StudyFileChunk" },
       "description": "Chunked file segments for Learn Online textbook chapter PDFs/images up to 3 MB."
+    },
+    "/studyUploadUsage/{userId}": {
+      "schema": { "$ref": "#/entities/StudyUploadUsage" },
+      "description": "Per-user AI Study Bot upload quota ledger (maximum 2 uploads per account)."
     }
   }
 }

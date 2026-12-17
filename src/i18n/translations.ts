@@ -215,6 +215,10 @@ export interface TranslationDict {
   learnReadyTitle: string;
   learnReadyHint: string;
   learnPromptRequired: string;
+  learnSignInToUpload: string;
+  learnSignInUploadBtn: string;
+  learnUploadsUsedLabel: string;
+  learnUploadLimitReached: string;
 }
 
 export const TRANSLATIONS: Record<Language, TranslationDict> = {
@@ -426,6 +430,10 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     learnReadyTitle: 'Ready to study any Ethiopian curriculum topic',
     learnReadyHint: 'Select an uploaded chapter on the left or pick a grade & topic above, then click Notes, Questions, Answers, or Ask Bot.',
     learnPromptRequired: 'Please enter a question for the AI Study Bot.',
+    learnSignInToUpload: 'Sign in with Google to upload a textbook PDF or photo for the AI Study Bot.',
+    learnSignInUploadBtn: 'Sign In to Upload',
+    learnUploadsUsedLabel: 'uploads used',
+    learnUploadLimitReached: 'Upload limit reached (2 / 2 used). Maximum 2 file uploads allowed per account.',
   },
 
   am: {
@@ -636,6 +644,10 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     learnReadyTitle: 'ማንኛውንም የኢትዮጵያ ትምህርት ርዕስ ለማጥናት ዝግጁ',
     learnReadyHint: 'በግራ የተጫነ ምዕራፍ ይምረጡ ወይም ከላይ ክፍልና ርዕስ ጽፈው ማስታወሻ፣ ጥያቄ ወይም መልስ ይጫኑ።',
     learnPromptRequired: 'እባክዎ ለAI ጥናት ቦቱ ጥያቄ ያስገቡ።',
+    learnSignInToUpload: 'ለAI ጥናት ቦት የመጽሐፍ PDF ወይም ፎቶ ለመጫን እባክዎ በGoogle ይግቡ።',
+    learnSignInUploadBtn: 'ለመጫን ይግቡ',
+    learnUploadsUsedLabel: 'ጭነቶች ጥቅም ላይ ውለዋል',
+    learnUploadLimitReached: 'የመጫኛ ገደብ ተደርሷል (2 / 2 ጥቅም ላይ ውለዋል)። በአንድ አካውንት ከፍተኛው 2 ፋይሎች ብቻ ይፈቀዳሉ።',
   },
 
   om: {
@@ -846,6 +858,10 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     learnReadyTitle: 'Mata duree sirna barnootaa Itoophiyaa kamuu qo’achuuf qophii',
     learnReadyHint: 'Gama bitaatiin boqonnaa filadhu ykn olitti kutaa fi mata duree barreessiitii Yaadannoo, Gaaffilee ykn Deebii tuqi.',
     learnPromptRequired: 'Mee AI Bootii Qo’annoof gaaffii galchi.',
+    learnSignInToUpload: 'PDF ykn suuraa kitaabaa gara AI Bootii Qo’annootti ol kaa’uuf Google’n seenaa.',
+    learnSignInUploadBtn: 'Ol Kaa’uuf Seeni',
+    learnUploadsUsedLabel: 'ol kaa’ameera',
+    learnUploadLimitReached: 'Daangaan ol kaa’uu guutameera (2 / 2 fayyadamameera). Akkaawuntii tokkotti faayiloota 2 qofatu eeyyamama.',
   },
 
   ti: {
@@ -1056,6 +1072,10 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     learnReadyTitle: 'ዝኾነ ኣርእስቲ ትምህርቲ ኢትዮጵያ ንምጽናዕ ድሉው',
     learnReadyHint: 'ብጸጋም ምዕራፍ ምረጽ ወይ ኣብ ላዕሊ ክፍልን ኣርእስትን ጽሒፍካ መዘከርታ፣ ሕቶ ወይ መልሲ ጠውቕ።',
     learnPromptRequired: 'በጃኻ ንAI ቦት መጽናዕቲ ሕቶ ኣእቱ።',
+    learnSignInToUpload: 'ናብ AI ቦት መጽናዕቲ PDF ወይ ስእሊ መጽሓፍ ንምጽዓን በጃኹም ብGoogle እተዉ።',
+    learnSignInUploadBtn: 'ንምጽዓን እተው',
+    learnUploadsUsedLabel: 'ጽዕነታት ተጠቒሞም',
+    learnUploadLimitReached: 'ገደብ ምጽዓን በጺሑ (2 / 2 ተጠቒሞም)። ንሓደ ኣካውንት ዝለዓለ 2 ፋይላት ጥራይ ይፍቀዱ።',
   },
 };
 

@@ -292,6 +292,19 @@ service cloud.firestore {
       && data.createdAt is timestamp;
     }
 
+    // Validation Blueprint: StudyUploadUsage
+    function isValidStudyUploadUsage(data) {
+      return data.keys().hasAll([
+        'ownerId', 'uploadCount', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'uploadCount', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.uploadCount is int && data.uploadCount >= 1 && data.uploadCount <= 2
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
     // Admins collection
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isSignedIn() && request.auth.uid == adminId && isAdmin();
@@ -675,6 +688,40 @@ service cloud.firestore {
 
         allow delete: if isValidId(materialId) && isValidId(chunkId) && isAdmin();
       }
+    }
+
+    // Per-user Learn Online AI Study Bot upload quota (max 2 uploads)
+    match /studyUploadUsage/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isSignedIn()
+        && userId == request.auth.uid
+        && isValidStudyUploadUsage(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().uploadCount == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && isValidStudyUploadUsage(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            userId == request.auth.uid
+            && existing().ownerId == request.auth.uid
+            && existing().uploadCount == 1
+            && incoming().uploadCount == 2
+            && incoming().diff(existing()).affectedKeys().hasOnly(['uploadCount', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
     }
 
     // Connection check doc

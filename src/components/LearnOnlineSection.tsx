@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -11,6 +11,8 @@ import {
   FileText,
   HelpCircle,
   Loader2,
+  Lock,
+  LogIn,
   Plus,
   Search,
   Sparkles,
@@ -19,7 +21,14 @@ import {
   X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
-import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import {
+  deleteDoc,
+  doc,
+  getDoc,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { formatGradeLabel, LANGUAGE_LABELS, type TranslationDict } from '../i18n/translations';
 import {
@@ -48,9 +57,12 @@ interface LearnOnlineSectionProps {
   isAdmin: boolean;
   materials: StudyMaterial[];
   loadingMaterials: boolean;
+  onSignIn: () => void;
   onRefreshMaterials: () => void;
   onBack?: () => void;
 }
+
+const MAX_CHATBOT_UPLOADS = 2;
 
 const inputClass =
   'w-full px-3.5 py-2.5 text-sm text-slate-900 bg-white border border-slate-200 rounded-xl placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E] transition-colors';
@@ -62,6 +74,7 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
   isAdmin,
   materials,
   loadingMaterials,
+  onSignIn,
   onRefreshMaterials,
   onBack,
 }) => {
@@ -94,6 +107,9 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
   const [customTopic, setCustomTopic] = useState('');
   const [customNotes, setCustomNotes] = useState('');
   const [localStudyFile, setLocalStudyFile] = useState<ProcessedUpload | null>(null);
+  const [uploadsUsed, setUploadsUsed] = useState<number>(0);
+  const [loadingQuota, setLoadingQuota] = useState<boolean>(false);
+  const [recordingUpload, setRecordingUpload] = useState<boolean>(false);
 
   const [studyMode, setStudyMode] = useState<StudyMode>('notes');
   const [studentPrompt, setStudentPrompt] = useState('');
@@ -131,17 +147,81 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
     e.target.value = '';
   };
 
+  useEffect(() => {
+    if (!user) {
+      setLocalStudyFile(null);
+      setUploadsUsed(0);
+      setLoadingQuota(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingQuota(true);
+    getDoc(doc(db, 'studyUploadUsage', user.uid))
+      .then((snap) => {
+        if (cancelled) return;
+        const count = snap.exists() ? Number(snap.data()?.uploadCount) || 0 : 0;
+        setUploadsUsed(Math.min(MAX_CHATBOT_UPLOADS, Math.max(0, count)));
+      })
+      .catch(() => {
+        if (!cancelled) setUploadsUsed(0);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingQuota(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
   const handleSelectLocalStudyFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (!user) {
+      setStudyError(t.learnSignInToUpload);
+      return;
+    }
+    if (uploadsUsed >= MAX_CHATBOT_UPLOADS) {
+      setStudyError(t.learnUploadLimitReached);
+      return;
+    }
     setStudyError(null);
+    setRecordingUpload(true);
     try {
       const processed = await processDocumentUpload(file);
+      const usageRef = doc(db, 'studyUploadUsage', user.uid);
+      const latestSnap = await getDoc(usageRef);
+      const currentCount = latestSnap.exists() ? Number(latestSnap.data()?.uploadCount) || 0 : 0;
+
+      if (currentCount >= MAX_CHATBOT_UPLOADS) {
+        setUploadsUsed(MAX_CHATBOT_UPLOADS);
+        setStudyError(t.learnUploadLimitReached);
+        return;
+      }
+
+      if (!latestSnap.exists()) {
+        await setDoc(usageRef, {
+          ownerId: user.uid,
+          uploadCount: 1,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        setUploadsUsed(1);
+      } else {
+        const nextCount = currentCount + 1;
+        await updateDoc(usageRef, {
+          uploadCount: nextCount,
+          updatedAt: serverTimestamp(),
+        });
+        setUploadsUsed(nextCount);
+      }
+
       setLocalStudyFile(processed);
     } catch (err) {
       setStudyError(err instanceof Error ? err.message : 'Failed to read textbook file.');
+    } finally {
+      setRecordingUpload(false);
     }
-    e.target.value = '';
   };
 
   const handleCreateMaterial = async (e: React.FormEvent) => {
@@ -282,6 +362,21 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
       ? selectedMaterial.summaryNotes
       : customNotes.trim();
 
+    if (!selectedMaterial && localStudyFile && !user) {
+      setStudyError(t.learnSignInToUpload);
+      return;
+    }
+
+    if (
+      selectedMaterial &&
+      selectedMaterial.hasFile &&
+      !selectedMaterial.summaryNotes.trim() &&
+      !user
+    ) {
+      setStudyError(t.learnSignInToUpload);
+      return;
+    }
+
     setStudyMode(targetMode);
     setStudyLoading(true);
     setStudyError(null);
@@ -289,7 +384,7 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
     try {
       let resolvedFileDataUrl = '';
 
-      if (selectedMaterial && selectedMaterial.hasFile && selectedMaterial.fileDataUrl) {
+      if (selectedMaterial && selectedMaterial.hasFile && selectedMaterial.fileDataUrl && user) {
         const { dataUrl, chunkError } = await reassembleStudyMaterialDataUrl(
           db,
           selectedMaterial.id,
@@ -299,7 +394,7 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
           throw new Error(chunkError);
         }
         resolvedFileDataUrl = dataUrl;
-      } else if (!selectedMaterial && localStudyFile) {
+      } else if (!selectedMaterial && localStudyFile && user) {
         if (localStudyFile.chunks.length > 0) {
           resolvedFileDataUrl = localStudyFile.chunks.join('');
         } else {
@@ -307,9 +402,15 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
         }
       }
 
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (user) {
+        const idToken = await user.getIdToken();
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+
       const response = await fetch('/api/learn/study', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           mode: targetMode,
           gradeLevel: activeGrade,
@@ -320,6 +421,7 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
           contextQuestions:
             targetMode === 'answers' ? resultsByMode.questions || '' : '',
           lang,
+          materialId: selectedMaterial?.id || '',
           fileDataUrl: resolvedFileDataUrl,
         }),
       });
@@ -803,35 +905,84 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      {t.learnLocalFileLabel}
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <label className="flex-1 flex items-center gap-2 px-3 py-2 text-xs bg-white border border-dashed border-slate-300 rounded-xl cursor-pointer hover:border-[#0F766E] truncate">
-                        <Upload className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
-                        <span className="truncate text-slate-700">
-                          {localStudyFile
-                            ? `${localStudyFile.fileName} (${formatFileSize(localStudyFile.originalSizeBytes)})`
-                            : 'Attach chapter PDF or photo (<=3 MB)'}
-                        </span>
-                        <input
-                          type="file"
-                          accept=".pdf,.txt,image/*"
-                          onChange={handleSelectLocalStudyFile}
-                          className="hidden"
-                        />
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-[11px] font-semibold text-slate-600">
+                        {t.learnLocalFileLabel}
                       </label>
-                      {localStudyFile && (
-                        <button
-                          type="button"
-                          onClick={() => setLocalStudyFile(null)}
-                          className="p-2 text-slate-400 hover:text-red-600 rounded-lg border border-slate-200 bg-white"
-                          title="Remove file"
+                      {user && (
+                        <span
+                          className={`font-mono-nums text-[11px] font-semibold ${
+                            uploadsUsed >= MAX_CHATBOT_UPLOADS
+                              ? 'text-amber-700'
+                              : 'text-[#0F766E]'
+                          }`}
                         >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
+                          {loadingQuota ? '...' : `${uploadsUsed} / ${MAX_CHATBOT_UPLOADS}`}{' '}
+                          {t.learnUploadsUsedLabel}
+                        </span>
                       )}
                     </div>
+                    {user ? (
+                      uploadsUsed >= MAX_CHATBOT_UPLOADS && !localStudyFile ? (
+                        <div className="flex items-center gap-2 px-3 py-2 text-xs bg-amber-50/70 border border-amber-200 rounded-xl text-amber-900">
+                          <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          <span>{t.learnUploadLimitReached}</span>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <label
+                            className={`flex-1 flex items-center gap-2 px-3 py-2 text-xs bg-white border border-dashed rounded-xl truncate ${
+                              recordingUpload || uploadsUsed >= MAX_CHATBOT_UPLOADS
+                                ? 'border-slate-200 opacity-65 cursor-not-allowed'
+                                : 'border-slate-300 cursor-pointer hover:border-[#0F766E]'
+                            }`}
+                          >
+                            {recordingUpload ? (
+                              <Loader2 className="w-3.5 h-3.5 text-[#0F766E] animate-spin shrink-0" />
+                            ) : (
+                              <Upload className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                            )}
+                            <span className="truncate text-slate-700">
+                              {localStudyFile
+                                ? `${localStudyFile.fileName} (${formatFileSize(localStudyFile.originalSizeBytes)})`
+                                : 'Attach chapter PDF or photo (<=3 MB)'}
+                            </span>
+                            <input
+                              type="file"
+                              accept=".pdf,.txt,image/*"
+                              disabled={recordingUpload || uploadsUsed >= MAX_CHATBOT_UPLOADS}
+                              onChange={handleSelectLocalStudyFile}
+                              className="hidden"
+                            />
+                          </label>
+                          {localStudyFile && (
+                            <button
+                              type="button"
+                              onClick={() => setLocalStudyFile(null)}
+                              className="p-2 text-slate-400 hover:text-red-600 rounded-lg border border-slate-200 bg-white"
+                              title="Remove file"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      )
+                    ) : (
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 text-xs bg-white border border-amber-200 rounded-xl">
+                        <span className="inline-flex items-center gap-1.5 text-slate-700 min-w-0">
+                          <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          <span className="truncate">{t.learnSignInToUpload}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={onSignIn}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] transition-colors shrink-0"
+                        >
+                          <LogIn className="w-3 h-3" />
+                          <span>{t.learnSignInUploadBtn}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">

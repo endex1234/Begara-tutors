@@ -1,12 +1,104 @@
 import 'dotenv/config';
+import crypto from 'crypto';
+import fs from 'fs';
 import http from 'http';
 import express, { type Request, type Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
+import { getApp, getApps, initializeApp, type App as FirebaseAdminApp } from 'firebase-admin/app';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const MAX_STUDY_UPLOADS_PER_USER = 2;
+const studyUploadHashesByUid = new Map<string, Set<string>>();
+
+function getFirebaseProjectConfig(): { projectId: string; firestoreDatabaseId: string } | null {
+  try {
+    const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    const raw = fs.readFileSync(configPath, 'utf8');
+    const parsed = JSON.parse(raw) as { projectId?: string; firestoreDatabaseId?: string };
+    const projectId = typeof parsed.projectId === 'string' ? parsed.projectId.trim() : '';
+    const firestoreDatabaseId =
+      typeof parsed.firestoreDatabaseId === 'string' && parsed.firestoreDatabaseId.trim()
+        ? parsed.firestoreDatabaseId.trim()
+        : '(default)';
+    if (!projectId || projectId === 'remixed-project-id') {
+      return null;
+    }
+    return { projectId, firestoreDatabaseId };
+  } catch (err) {
+    console.error('Failed to read firebase-applet-config.json:', err);
+    return null;
+  }
+}
+
+function getFirebaseAdminApp(): FirebaseAdminApp | null {
+  try {
+    if (getApps().length > 0) {
+      return getApp();
+    }
+    const cfg = getFirebaseProjectConfig();
+    if (!cfg) {
+      return null;
+    }
+    return initializeApp({ projectId: cfg.projectId });
+  } catch (err) {
+    console.error('Failed to initialize Firebase Admin for token verification:', err);
+    return null;
+  }
+}
+
+async function isVerifiedPublishedLibraryFile(
+  materialId: string,
+  fileDataUrl: string
+): Promise<boolean> {
+  if (!/^[a-zA-Z0-9_-]{3,128}$/.test(materialId)) return false;
+  const cfg = getFirebaseProjectConfig();
+  if (!cfg) return false;
+  try {
+    const baseDocUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      cfg.projectId
+    )}/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}/documents/studyMaterials/${encodeURIComponent(
+      materialId
+    )}`;
+    const res = await fetch(baseDocUrl, { signal: AbortSignal.timeout(3500) });
+    if (!res.ok) return false;
+    const docJson = (await res.json()) as {
+      fields?: {
+        published?: { booleanValue?: boolean };
+        hasFile?: { booleanValue?: boolean };
+        fileDataUrl?: { stringValue?: string };
+      };
+    };
+    if (
+      docJson.fields?.published?.booleanValue !== true ||
+      docJson.fields?.hasFile?.booleanValue !== true
+    ) {
+      return false;
+    }
+    const storedUrl = docJson.fields?.fileDataUrl?.stringValue || '';
+    if (storedUrl && storedUrl === fileDataUrl) {
+      return true;
+    }
+    if (storedUrl.startsWith('chunked://')) {
+      const chunkRes = await fetch(`${baseDocUrl}/fileChunks/study_0`, {
+        signal: AbortSignal.timeout(3500),
+      });
+      if (!chunkRes.ok) return false;
+      const chunkJson = (await chunkRes.json()) as {
+        fields?: { data?: { stringValue?: string } };
+      };
+      const firstChunk = chunkJson.fields?.data?.stringValue || '';
+      return firstChunk.length > 0 && fileDataUrl.startsWith(firstChunk);
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 const PORT = 3000;
 
@@ -229,10 +321,74 @@ async function createApp() {
     const contextQuestions = sanitizeString(body?.contextQuestions, 6000);
     const lang = sanitizeString(body?.lang, 10) || 'en';
     const fileDataUrl = typeof body?.fileDataUrl === 'string' ? body.fileDataUrl.trim() : '';
+    const materialId = sanitizeString(body?.materialId, 128);
 
     if (fileDataUrl.length > 4_600_000) {
       res.status(413).json({ error: 'Attached textbook file exceeds the 3 MB processing limit.' });
       return;
+    }
+
+    if (fileDataUrl.length > 0) {
+      const authHeader =
+        typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+      const idToken = authHeader.startsWith('Bearer ')
+        ? authHeader.slice('Bearer '.length).trim()
+        : '';
+
+      if (!idToken) {
+        res.status(401).json({
+          error: 'Please sign in with Google before uploading a file to the AI Study Bot.',
+        });
+        return;
+      }
+
+      const adminApp = getFirebaseAdminApp();
+      if (!adminApp) {
+        res.status(503).json({
+          error: 'Authentication verification is unavailable on server.',
+        });
+        return;
+      }
+
+      let authenticatedUid = '';
+      try {
+        const decoded = await getAdminAuth(adminApp).verifyIdToken(idToken);
+        if (!decoded?.uid) {
+          res.status(401).json({
+            error: 'Please sign in with Google before uploading a file to the AI Study Bot.',
+          });
+          return;
+        }
+        authenticatedUid = decoded.uid;
+      } catch {
+        res.status(401).json({
+          error: 'Your sign-in session is invalid or expired. Please sign in with Google again.',
+        });
+        return;
+      }
+
+      const isLibraryFile = materialId
+        ? await isVerifiedPublishedLibraryFile(materialId, fileDataUrl)
+        : false;
+
+      if (!isLibraryFile) {
+        const fileHash = crypto.createHash('sha256').update(fileDataUrl).digest('hex');
+        let userHashes = studyUploadHashesByUid.get(authenticatedUid);
+        if (!userHashes) {
+          userHashes = new Set<string>();
+          studyUploadHashesByUid.set(authenticatedUid, userHashes);
+        }
+        if (!userHashes.has(fileHash)) {
+          if (userHashes.size >= MAX_STUDY_UPLOADS_PER_USER) {
+            res.status(429).json({
+              error:
+                'Upload limit reached (2 / 2 used). Maximum 2 file uploads are allowed per account.',
+            });
+            return;
+          }
+          userHashes.add(fileHash);
+        }
+      }
     }
 
     let attachedMediaBlock:

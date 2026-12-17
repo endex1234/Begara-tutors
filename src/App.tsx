@@ -482,6 +482,7 @@ function BirhanTutorsApp() {
               isAdmin={isAdmin}
               materials={studyMaterials}
               loadingMaterials={loadingMaterials}
+              onSignIn={handleSignIn}
               onRefreshMaterials={fetchStudyMaterials}
               onBack={goHomeTop}
             />
