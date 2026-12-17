@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { ArrowLeft, CheckCircle2, Clock, Printer, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock, MessageSquare, Printer, ShieldAlert } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { formatGradeLabel, type TranslationDict } from '../i18n/translations';
-import type { Language, MatchAgreement, ParentRequest, TutorProfile } from '../types';
+import type { ChatTarget, Language, MatchAgreement, ParentRequest, TutorProfile } from '../types';
 
 interface AgreementsSectionProps {
   t: TranslationDict;
@@ -12,6 +12,7 @@ interface AgreementsSectionProps {
   myTutorProfiles: TutorProfile[];
   myMatches: MatchAgreement[];
   onSignIn: () => void;
+  onOpenChat?: (target: ChatTarget) => void;
   onBack?: () => void;
 }
 
@@ -23,6 +24,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
   myTutorProfiles,
   myMatches,
   onSignIn,
+  onOpenChat,
   onBack,
 }) => {
   const [printableMatch, setPrintableMatch] = useState<MatchAgreement | null>(null);
@@ -56,11 +58,31 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
           </div>
         )}
 
-        <div className="space-y-2 mb-8">
-          <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-            {t.agreementsTitle}
-          </h2>
-          <p className="text-sm sm:text-base text-slate-600 leading-relaxed">{t.agreementsSubtitle}</p>
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+          <div className="space-y-2">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
+              {t.agreementsTitle}
+            </h2>
+            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">{t.agreementsSubtitle}</p>
+          </div>
+
+          {user && onOpenChat && (
+            <button
+              type="button"
+              onClick={() =>
+                onOpenChat({
+                  kind: 'support',
+                  threadId: user.uid,
+                  userDisplayName: user.displayName || user.email?.split('@')[0] || 'Member',
+                  userRole: myTutorProfiles.length > 0 && myParentRequests.length === 0 ? 'tutor' : 'parent',
+                })
+              }
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors self-start shrink-0"
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span>{t.chatCoordinatorSupportTitle}</span>
+            </button>
+          )}
         </div>
 
         {!user ? (
@@ -216,6 +238,17 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                             <Clock className="w-4 h-4" />
                             <span>{statusText(match.status)}</span>
                           </span>
+                        )}
+
+                        {onOpenChat && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenChat({ kind: 'match', matchId: match.id })}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>{t.chatOpenBtn}</span>
+                          </button>
                         )}
 
                         {match.status === 'approved' && (

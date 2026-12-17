@@ -206,6 +206,66 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: SupportThread
+    function isValidSupportThread(data) {
+      return data.keys().hasAll([
+        'ownerId', 'userDisplayName', 'userRole', 'lastMessageText',
+        'lastSenderRole', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'userDisplayName', 'userRole', 'lastMessageText',
+        'lastSenderRole', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.userDisplayName is string && data.userDisplayName.size() >= 1 && data.userDisplayName.size() <= 100
+      && data.userRole in ['parent', 'tutor', 'user']
+      && data.lastMessageText is string && data.lastMessageText.size() <= 240
+      && data.lastSenderRole in ['parent', 'tutor', 'admin']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: SupportMessage
+    function isValidSupportMessage(data) {
+      return data.keys().hasAll([
+        'threadId', 'ownerId', 'senderUid', 'senderName',
+        'senderRole', 'text', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'threadId', 'ownerId', 'senderUid', 'senderName',
+        'senderRole', 'text', 'createdAt'
+      ])
+      && isValidId(data.threadId)
+      && isValidId(data.ownerId)
+      && isValidId(data.senderUid)
+      && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+      && data.senderRole in ['parent', 'tutor', 'admin']
+      && data.text is string && data.text.size() >= 1 && data.text.size() <= 1200
+      && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: MatchChatMessage
+    function isValidMatchMessage(data) {
+      return data.keys().hasAll([
+        'matchId', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'matchId', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'
+      ])
+      && isValidId(data.matchId)
+      && isValidId(data.senderUid)
+      && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+      && data.senderRole in ['parent', 'tutor', 'admin']
+      && data.text is string && data.text.size() >= 1 && data.text.size() <= 1200
+      && data.createdAt is timestamp;
+    }
+
+    function isMatchParticipant(matchId) {
+      return isAdmin() || (
+        exists(/databases/$(database)/documents/matchAgreements/$(matchId)) && (
+          get(/databases/$(database)/documents/matchAgreements/$(matchId)).data.parentOwnerId == request.auth.uid ||
+          get(/databases/$(database)/documents/matchAgreements/$(matchId)).data.tutorOwnerId == request.auth.uid
+        )
+      );
+    }
+
     // Admins collection
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isSignedIn() && request.auth.uid == adminId && isAdmin();
@@ -440,6 +500,118 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(matchId) && isAdmin();
+
+      // Three-way chat messages between matched Parent, Tutor, and Admin
+      match /messages/{messageId} {
+        allow get: if isValidId(matchId)
+          && isValidId(messageId)
+          && isSignedIn()
+          && isMatchParticipant(matchId);
+
+        allow list: if isValidId(matchId)
+          && isSignedIn()
+          && isMatchParticipant(matchId);
+
+        allow create: if isValidId(matchId)
+          && isValidId(messageId)
+          && isSignedIn()
+          && isValidMatchMessage(incoming())
+          && incoming().matchId == matchId
+          && incoming().senderUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/matchAgreements/$(matchId))
+          && (
+            (incoming().senderRole == 'admin' && isAdmin()) ||
+            (incoming().senderRole == 'parent' && get(/databases/$(database)/documents/matchAgreements/$(matchId)).data.parentOwnerId == request.auth.uid) ||
+            (incoming().senderRole == 'tutor' && get(/databases/$(database)/documents/matchAgreements/$(matchId)).data.tutorOwnerId == request.auth.uid)
+          );
+
+        allow update: if false;
+
+        allow delete: if isValidId(matchId)
+          && isValidId(messageId)
+          && isSignedIn()
+          && (existing().senderUid == request.auth.uid || isAdmin());
+      }
+    }
+
+    // Direct support threads (Parent <-> Admin or Tutor <-> Admin)
+    match /supportThreads/{threadId} {
+      allow get: if isValidId(threadId) && isSignedIn() && (
+        threadId == request.auth.uid ||
+        existing().ownerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow list: if isSignedIn() && (
+        existing().ownerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isValidId(threadId)
+        && isSignedIn()
+        && isValidSupportThread(incoming())
+        && incoming().ownerId == threadId
+        && (incoming().ownerId == request.auth.uid || isAdmin())
+        && (incoming().lastSenderRole != 'admin' || isAdmin())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(threadId)
+        && isSignedIn()
+        && isValidSupportThread(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && (incoming().lastSenderRole != 'admin' || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'userDisplayName', 'userRole', 'lastMessageText', 'lastSenderRole', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(threadId) && isAdmin();
+
+      match /messages/{messageId} {
+        allow get: if isValidId(threadId) && isValidId(messageId) && isSignedIn() && (
+          threadId == request.auth.uid ||
+          isAdmin() ||
+          (
+            exists(/databases/$(database)/documents/supportThreads/$(threadId)) &&
+            get(/databases/$(database)/documents/supportThreads/$(threadId)).data.ownerId == request.auth.uid
+          )
+        );
+
+        allow list: if isValidId(threadId) && isSignedIn() && (
+          threadId == request.auth.uid ||
+          isAdmin() ||
+          (
+            exists(/databases/$(database)/documents/supportThreads/$(threadId)) &&
+            get(/databases/$(database)/documents/supportThreads/$(threadId)).data.ownerId == request.auth.uid
+          )
+        );
+
+        allow create: if isValidId(threadId)
+          && isValidId(messageId)
+          && isSignedIn()
+          && isValidSupportMessage(incoming())
+          && incoming().threadId == threadId
+          && incoming().ownerId == threadId
+          && incoming().senderUid == request.auth.uid
+          && (incoming().senderRole != 'admin' || isAdmin())
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/supportThreads/$(threadId))
+          && (
+            getAfter(/databases/$(database)/documents/supportThreads/$(threadId)).data.ownerId == request.auth.uid ||
+            isAdmin()
+          );
+
+        allow update: if false;
+
+        allow delete: if isValidId(threadId)
+          && isValidId(messageId)
+          && isSignedIn()
+          && (existing().senderUid == request.auth.uid || isAdmin());
+      }
     }
 
     // Connection check doc

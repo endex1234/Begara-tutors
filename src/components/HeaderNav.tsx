@@ -3,7 +3,13 @@ import { LogIn, Menu, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type { TranslationDict } from '../i18n/translations';
 
-export type ActiveSection = 'directory' | 'parent-apply' | 'tutor-apply' | 'agreements' | 'admin';
+export type ActiveSection =
+  | 'directory'
+  | 'parent-apply'
+  | 'tutor-apply'
+  | 'agreements'
+  | 'messages'
+  | 'admin';
 
 interface HeaderNavProps {
   t: TranslationDict;
@@ -33,6 +39,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
     { id: 'parent-apply', label: t.navParentApply },
     { id: 'tutor-apply', label: t.navTutorApply },
     { id: 'agreements', label: t.navAgreements },
+    { id: 'messages', label: t.navMessages },
     { id: 'admin', label: t.navAdmin },
   ];
 

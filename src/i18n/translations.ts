@@ -13,6 +13,7 @@ export interface TranslationDict {
   navParentApply: string;
   navTutorApply: string;
   navAgreements: string;
+  navMessages: string;
   navAdmin: string;
   signIn: string;
   signOut: string;
@@ -117,6 +118,20 @@ export interface TranslationDict {
   statusPendingAdmin: string;
   statusRejected: string;
   statusCompleted: string;
+  chatTitle: string;
+  chatSubtitle: string;
+  chatOpenBtn: string;
+  chatCoordinatorSupportTitle: string;
+  chatCoordinatorSupportSub: string;
+  chatMatchGroupBadge: string;
+  chatDirectSupportBadge: string;
+  chatInputPlaceholder: string;
+  chatSendBtn: string;
+  chatEmptyMessages: string;
+  chatNoRooms: string;
+  chatRoleAdmin: string;
+  chatRoleParent: string;
+  chatRoleTutor: string;
 }
 
 export const TRANSLATIONS: Record<Language, TranslationDict> = {
@@ -126,6 +141,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     navParentApply: 'Parent Need',
     navTutorApply: 'Tutor Apply',
     navAgreements: 'Agreements',
+    navMessages: 'Messages',
     navAdmin: 'Admin Review',
     signIn: 'Sign In',
     signOut: 'Sign Out',
@@ -230,6 +246,20 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     statusPendingAdmin: 'Pending Coordinator Approval',
     statusRejected: 'Declined',
     statusCompleted: 'Completed',
+    chatTitle: 'Messages & Coordinator Chat',
+    chatSubtitle: 'Real-time chat between Parent, Tutor, and Coordinator Admin for match coordination and verification support.',
+    chatOpenBtn: 'Chat',
+    chatCoordinatorSupportTitle: 'Coordinator Support (Admin)',
+    chatCoordinatorSupportSub: 'Direct chat with Endalamaw Yemataw',
+    chatMatchGroupBadge: '3-Way Match Chat',
+    chatDirectSupportBadge: 'Direct Admin Support',
+    chatInputPlaceholder: 'Write a message... (Enter to send, Shift+Enter for new line)',
+    chatSendBtn: 'Send',
+    chatEmptyMessages: 'No messages yet. Say hello to start coordinating.',
+    chatNoRooms: 'Sign in or submit a parent/tutor profile or match proposal to start chatting.',
+    chatRoleAdmin: 'Coordinator Admin',
+    chatRoleParent: 'Parent',
+    chatRoleTutor: 'Tutor',
   },
 
   am: {
@@ -238,6 +268,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     navParentApply: 'የወላጅ ጥያቄ',
     navTutorApply: 'የመምህር ማመልከቻ',
     navAgreements: 'ስምምነቶች',
+    navMessages: 'መልዕክቶች',
     navAdmin: 'የአስተዳዳሪ ማጽደቂያ',
     signIn: 'ይግቡ',
     signOut: 'ይውጡ',
@@ -342,6 +373,20 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     statusPendingAdmin: 'የአስተዳዳሪ ማጽደቂያ በመጠባበቅ ላይ',
     statusRejected: 'ውድቅ ተደርጓል',
     statusCompleted: 'ተጠናቋል',
+    chatTitle: 'መልዕክቶች እና የአስተዳዳሪ ውይይት',
+    chatSubtitle: 'በወላጅ፣ በመምህር እና በአስተዳዳሪ መካከል ቀጥታ የጽሑፍ ውይይት።',
+    chatOpenBtn: 'ውይይት',
+    chatCoordinatorSupportTitle: 'የአስተዳዳሪ ድጋፍ (Admin)',
+    chatCoordinatorSupportSub: 'ከእንዳላማው የማታው ጋር ቀጥታ ውይይት',
+    chatMatchGroupBadge: 'የ3-ወገን የስምምነት ውይይት',
+    chatDirectSupportBadge: 'ቀጥታ ከአስተዳዳሪ ጋር',
+    chatInputPlaceholder: 'መልዕክት ይጻፉ...',
+    chatSendBtn: 'ላክ',
+    chatEmptyMessages: 'ገና መልዕክት የለም። ውይይት ለመጀመር ሰላም ይበሉ።',
+    chatNoRooms: 'ውይይት ለመጀመር ይግቡ ወይም ጥያቄ ያስገቡ።',
+    chatRoleAdmin: 'አስተዳዳሪ',
+    chatRoleParent: 'ወላጅ',
+    chatRoleTutor: 'መምህር',
   },
 
   om: {
@@ -350,6 +395,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     navParentApply: 'Gaaffii Maatii',
     navTutorApply: 'Iyyannoo Barsiisaa',
     navAgreements: 'Waliigaltee',
+    navMessages: 'Ergaa',
     navAdmin: 'Mirkaneessa Hoggansaa',
     signIn: 'Seeni',
     signOut: 'Bahi',
@@ -454,6 +500,20 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     statusPendingAdmin: 'Mirkaneessa Hoggansaa Eegaa Jira',
     statusRejected: 'Haqameera',
     statusCompleted: 'Xumurameera',
+    chatTitle: 'Ergaalee fi Marii Hoggansaa',
+    chatSubtitle: 'Marii kallattii Maatii, Barsiisaa fi Hoggansaa gidduutti.',
+    chatOpenBtn: 'Mari’adhu',
+    chatCoordinatorSupportTitle: 'Deeggarsa Hoggansaa (Admin)',
+    chatCoordinatorSupportSub: 'Endalamaw Yemataw waliin kallattiin haasa’i',
+    chatMatchGroupBadge: 'Marii Waliigalaa Gama-3',
+    chatDirectSupportBadge: 'Deeggarsa Hoggansaa Kallattii',
+    chatInputPlaceholder: 'Ergaa barreessi...',
+    chatSendBtn: 'Ergi',
+    chatEmptyMessages: 'Ergaan ammaaf hin jiru. Jalqabuuf nagaa gaafadhu.',
+    chatNoRooms: 'Marii jalqabuuf seeni ykn iyyannoo galchi.',
+    chatRoleAdmin: 'Hoggansa Admin',
+    chatRoleParent: 'Maatii',
+    chatRoleTutor: 'Barsiisaa',
   },
 
   ti: {
@@ -462,6 +522,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     navParentApply: 'ጠለብ ወላዲ',
     navTutorApply: 'ምምልካት መምህር',
     navAgreements: 'ስምምዓት',
+    navMessages: 'መልእኽቲ',
     navAdmin: 'ምጽዳቕ ኣመሓዳሪ',
     signIn: 'እቶ',
     signOut: 'ውጻእ',
@@ -566,6 +627,20 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     statusPendingAdmin: 'ምጽዳቕ ኣመሓዳሪ ይጽበ',
     statusRejected: 'ተነጺጉ',
     statusCompleted: 'ተዛዚሙ',
+    chatTitle: 'መልእኽትን ዝርርብ ኣመሓዳርን',
+    chatSubtitle: 'ቀጥታዊ ዝርርብ ኣብ መንጎ ወላዲ፣ መምህርን ኣመሓዳርን።',
+    chatOpenBtn: 'ተዛረብ',
+    chatCoordinatorSupportTitle: 'ደገፍ ኣመሓዳሪ (Admin)',
+    chatCoordinatorSupportSub: 'ምስ እንዳላማው የማታው ቀጥታዊ ዝርርብ',
+    chatMatchGroupBadge: 'ዝርርብ 3 ወገናት',
+    chatDirectSupportBadge: 'ቀጥታዊ ደገፍ ኣመሓዳሪ',
+    chatInputPlaceholder: 'መልእኽቲ ጽሓፍ...',
+    chatSendBtn: 'ስደድ',
+    chatEmptyMessages: 'ገና መልእኽቲ የለን። ንምጅማር ሰላም በል።',
+    chatNoRooms: 'ዝርርብ ንምጅማር እተው ወይ ጠለብ ኣእትው።',
+    chatRoleAdmin: 'ኣመሓዳሪ',
+    chatRoleParent: 'ወላዲ',
+    chatRoleTutor: 'መምህር',
   },
 };
 

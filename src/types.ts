@@ -160,6 +160,40 @@ export interface MatchAgreement {
   updatedAt?: unknown;
 }
 
+export type ChatSenderRole = 'parent' | 'tutor' | 'admin';
+
+export interface SupportThread {
+  id: string;
+  ownerId: string;
+  userDisplayName: string;
+  userRole: 'parent' | 'tutor' | 'user';
+  lastMessageText: string;
+  lastSenderRole: ChatSenderRole;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ChatMessage {
+  id: string;
+  senderUid: string;
+  senderName: string;
+  senderRole: ChatSenderRole;
+  text: string;
+  createdAt?: unknown;
+}
+
+export type ChatTarget =
+  | {
+      kind: 'match';
+      matchId: string;
+    }
+  | {
+      kind: 'support';
+      threadId: string;
+      userDisplayName?: string;
+      userRole?: 'parent' | 'tutor' | 'user';
+    };
+
 export const SAMPLE_TUTOR: TutorProfile = {
   id: 'sample_tutor_endalamaw',
   ownerId: 'sample_owner_tutor',

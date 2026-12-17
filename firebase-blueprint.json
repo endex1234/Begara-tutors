@@ -213,6 +213,58 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "targetId", "kind", "index", "data", "createdAt"]
+    },
+    "SupportThread": {
+      "title": "SupportThread",
+      "description": "Direct 1-on-1 conversation summary thread between a parent/tutor user and the coordinator admin.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userDisplayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "userRole": { "type": "string", "enum": ["parent", "tutor", "user"] },
+        "lastMessageText": { "type": "string", "maxLength": 240 },
+        "lastSenderRole": { "type": "string", "enum": ["parent", "tutor", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "userDisplayName",
+        "userRole",
+        "lastMessageText",
+        "lastSenderRole",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Message inside a direct user-to-admin support chat thread.",
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "senderRole": { "type": "string", "enum": ["parent", "tutor", "admin"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["threadId", "ownerId", "senderUid", "senderName", "senderRole", "text", "createdAt"]
+    },
+    "MatchChatMessage": {
+      "title": "MatchChatMessage",
+      "description": "Three-way chat message shared between the matched parent, tutor, and coordinator admin.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "senderRole": { "type": "string", "enum": ["parent", "tutor", "admin"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["matchId", "senderUid", "senderName", "senderRole", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -235,6 +287,18 @@
     "/matchAgreements/{matchId}": {
       "schema": { "$ref": "#/entities/MatchAgreement" },
       "description": "Match agreements pending or approved by Admin with off-platform fee tracking."
+    },
+    "/matchAgreements/{matchId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/MatchChatMessage" },
+      "description": "Real-time 3-way chat messages between parent, tutor, and coordinator admin."
+    },
+    "/supportThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/SupportThread" },
+      "description": "Direct parent/tutor support chat metadata threads with the admin."
+    },
+    "/supportThreads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SupportMessage" },
+      "description": "Direct messages between an individual user and the admin."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },

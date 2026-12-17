@@ -18,6 +18,7 @@ import {
 } from './firebase';
 import { TRANSLATIONS } from './i18n/translations';
 import {
+  type ChatTarget,
   type Language,
   type MatchAgreement,
   type ParentRequest,
@@ -30,6 +31,7 @@ import { DirectorySection } from './components/DirectorySection';
 import { ParentApplicationForm } from './components/ParentApplicationForm';
 import { TutorApplicationForm } from './components/TutorApplicationForm';
 import { AgreementsSection } from './components/AgreementsSection';
+import { ChatSection } from './components/ChatSection';
 import { AdminPortalSection } from './components/AdminPortalSection';
 import { MatchProposalModal } from './components/MatchProposalModal';
 
@@ -60,6 +62,7 @@ function BirhanTutorsApp() {
   const [loadingDirectory, setLoadingDirectory] = useState(true);
   const [proposeTutor, setProposeTutor] = useState<TutorProfile | null>(null);
   const [proposeParent, setProposeParent] = useState<ParentRequest | null>(null);
+  const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
 
   const t = TRANSLATIONS[lang];
 
@@ -296,6 +299,11 @@ function BirhanTutorsApp() {
     }, 40);
   };
 
+  const openChat = (target: ChatTarget) => {
+    setChatTarget(target);
+    navigateToSection('messages');
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
       <HeaderNav
@@ -427,6 +435,27 @@ function BirhanTutorsApp() {
               myTutorProfiles={myTutorProfiles}
               myMatches={myMatches}
               onSignIn={handleSignIn}
+              onOpenChat={openChat}
+              onBack={goHomeTop}
+            />
+          </div>
+        )}
+
+        {activeSection === 'messages' && (
+          <div className="animate-view-enter">
+            <ChatSection
+              t={t}
+              lang={lang}
+              user={user}
+              isAdmin={isAdmin}
+              myParentRequests={myParentRequests}
+              myTutorProfiles={myTutorProfiles}
+              myMatches={myMatches}
+              allParents={adminParents}
+              allTutors={adminTutors}
+              allMatches={adminMatches}
+              initialTarget={chatTarget}
+              onSignIn={handleSignIn}
               onBack={goHomeTop}
             />
           </div>
@@ -444,6 +473,7 @@ function BirhanTutorsApp() {
               allMatches={adminMatches}
               onSignIn={handleSignIn}
               onRefresh={refreshAll}
+              onOpenChat={openChat}
               onBack={goHomeTop}
             />
           </div>
