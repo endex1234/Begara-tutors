@@ -509,7 +509,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                     }
                     className={`w-full text-left px-5 py-4 transition-colors flex items-start gap-3 ${
                       selectedTarget?.threadId === user.uid
-                        ? 'bg-emerald-50/80 border-l-4 border-[#0F766E]'
+                        ? 'bg-emerald-50/90 ring-1 ring-inset ring-[#0F766E]/25'
                         : 'hover:bg-slate-50'
                     }`}
                   >
@@ -584,7 +584,9 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                           })
                         }
                         className={`w-full text-left px-5 py-4 transition-colors flex items-start gap-3 ${
-                          active ? 'bg-emerald-50/80 border-l-4 border-[#0F766E]' : 'hover:bg-slate-50'
+                          active
+                            ? 'bg-emerald-50/90 ring-1 ring-inset ring-[#0F766E]/25'
+                            : 'hover:bg-slate-50'
                         }`}
                       >
                         <div className="p-2 rounded-xl bg-slate-100 text-slate-700 shrink-0 mt-0.5">

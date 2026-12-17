@@ -135,6 +135,23 @@ export interface TranslationDict {
   chatRoleAdmin: string;
   chatRoleParent: string;
   chatRoleTutor: string;
+  savedShortlistBtn: string;
+  saveItemTooltip: string;
+  sortRecommended: string;
+  sortLowestRate: string;
+  sortMostExperience: string;
+  bandAll: string;
+  plannerBadge: string;
+  plannerTitle: string;
+  plannerSubtitle: string;
+  plannerGradeBandLabel: string;
+  plannerHourlyRateLabel: string;
+  plannerDaysLabel: string;
+  plannerHoursLabel: string;
+  plannerMonthlySessions: string;
+  plannerWeeklyHours: string;
+  plannerEstimatedMonthly: string;
+  plannerOfflineNote: string;
 }
 
 export const TRANSLATIONS: Record<Language, TranslationDict> = {
@@ -266,6 +283,23 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     chatRoleAdmin: 'Coordinator Admin',
     chatRoleParent: 'Parent',
     chatRoleTutor: 'Tutor',
+    savedShortlistBtn: 'Saved',
+    saveItemTooltip: 'Save to shortlist',
+    sortRecommended: 'Sort: Featured',
+    sortLowestRate: 'Sort: Lowest ETB/hr',
+    sortMostExperience: 'Sort: Most Experienced',
+    bandAll: 'All Bands',
+    plannerBadge: 'Trust & Budget Planner',
+    plannerTitle: 'Plan Your Home Tutoring Budget',
+    plannerSubtitle: 'Estimate monthly tuition transparently before matching. Rates and offline coordinator fees are confirmed only after ID review.',
+    plannerGradeBandLabel: 'Student Grade Band',
+    plannerHourlyRateLabel: 'Estimated Hourly Rate (ETB/hr)',
+    plannerDaysLabel: 'Sessions per Week',
+    plannerHoursLabel: 'Hours per Session',
+    plannerMonthlySessions: 'Sessions / Month',
+    plannerWeeklyHours: 'Weekly Hours',
+    plannerEstimatedMonthly: 'Estimated Monthly Tuition',
+    plannerOfflineNote: 'No online payment needed — settle fees directly offline after Endalamaw approves your match.',
   },
 
   am: {
@@ -396,6 +430,23 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     chatRoleAdmin: 'አስተዳዳሪ',
     chatRoleParent: 'ወላጅ',
     chatRoleTutor: 'መምህር',
+    savedShortlistBtn: 'የተመረጡ',
+    saveItemTooltip: 'ለማነጻጸር አስቀምጥ',
+    sortRecommended: 'ቅደም ተከተል፡ ተመራጭ',
+    sortLowestRate: 'ቅደም ተከተል፡ ዝቅተኛ ክፍያ',
+    sortMostExperience: 'ቅደም ተከተል፡ ከፍተኛ ልምድ',
+    bandAll: 'ሁሉም ክፍሎች',
+    plannerBadge: 'የበጀት እና የሰዓት ማስያ',
+    plannerTitle: 'የቤት ውስጥ ትምህርት በጀትዎን ያቅዱ',
+    plannerSubtitle: 'ከመገናኘትዎ በፊት ወርሃዊ የትምህርት ክፍያ ግምት ይመልከቱ። ክፍያ የሚፈጸመው መታወቂያ ከጸደቀ በኋላ ከሲስተም ውጭ ነው።',
+    plannerGradeBandLabel: 'የተማሪው የክፍል ደረጃ',
+    plannerHourlyRateLabel: 'ግምታዊ የሰዓት ክፍያ (ብር/ሰዓት)',
+    plannerDaysLabel: 'በሳምንት ስንት ቀን',
+    plannerHoursLabel: 'የአንድ ክፍለ ጊዜ ሰዓት',
+    plannerMonthlySessions: 'በወር ክፍለ ጊዜያት',
+    plannerWeeklyHours: 'ሳምንታዊ ሰዓት',
+    plannerEstimatedMonthly: 'ግምታዊ ወርሃዊ ክፍያ',
+    plannerOfflineNote: 'የመስመር ላይ ክፍያ አያስፈልግም — አስተዳዳሪው ካጸደቀ በኋላ ከሲስተም ውጭ ይፈጸማል።',
   },
 
   om: {
@@ -526,6 +577,23 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     chatRoleAdmin: 'Hoggansa Admin',
     chatRoleParent: 'Maatii',
     chatRoleTutor: 'Barsiisaa',
+    savedShortlistBtn: 'Kan Filataman',
+    saveItemTooltip: 'Ol kaa’i',
+    sortRecommended: 'Tartiiba: Filatamaa',
+    sortLowestRate: 'Tartiiba: Gatii Xiqqaa',
+    sortMostExperience: 'Tartiiba: Muuxannoo Guddaa',
+    bandAll: 'Kutaalee Hunda',
+    plannerBadge: 'Karoora Bajataa',
+    plannerTitle: 'Bajata Barnoota Manaa Karoorsi',
+    plannerSubtitle: 'Wal qunnamuun dura tilmaama baasii ji’aa ilaali. Kaffaltiin mirkaneessa ID booda sirnaan alatti raawwatama.',
+    plannerGradeBandLabel: 'Sadarkaa Kutaa Barataa',
+    plannerHourlyRateLabel: 'Gatii Sa’aatii Tilmaamame (ETB/sa’aatii)',
+    plannerDaysLabel: 'Torbanitti Guyyoota',
+    plannerHoursLabel: 'Sa’aatii Tokkoo',
+    plannerMonthlySessions: 'Ji’atti Yeroo',
+    plannerWeeklyHours: 'Sa’aatii Torbanii',
+    plannerEstimatedMonthly: 'Tilmaama Baasii Ji’aa',
+    plannerOfflineNote: 'Kaffaltiin marsariitii hin jiru — erga Endalamaw mirkaneessee booda sirnaan alatti raawwatama.',
   },
 
   ti: {
@@ -656,6 +724,23 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     chatRoleAdmin: 'ኣመሓዳሪ',
     chatRoleParent: 'ወላዲ',
     chatRoleTutor: 'መምህር',
+    savedShortlistBtn: 'ዝተዓቀቡ',
+    saveItemTooltip: 'ዓቅብ',
+    sortRecommended: 'ኣቀማምጣ፡ ምሩጽ',
+    sortLowestRate: 'ኣቀማምጣ፡ ዝተሓተ ክፍሊት',
+    sortMostExperience: 'ኣቀማምጣ፡ ዝለዓለ ልምዲ',
+    bandAll: 'ኩሎም ክፍልታት',
+    plannerBadge: 'መደብ ባጀት',
+    plannerTitle: 'ባጀት ትምህርቲ ገዛኹም መድቡ',
+    plannerSubtitle: 'ቅድሚ ምርኻብኩም ወርሓዊ ግምት ክፍሊት ርኣዩ። ክፍሊት መንነት ምስ ጸደቐ ካብ ሲስተም ወጻኢ ይፍጸም።',
+    plannerGradeBandLabel: 'ደረጃ ክፍሊ ተምሃራይ',
+    plannerHourlyRateLabel: 'ግምታዊ ክፍሊት ሰዓት (ETB/ሰዓት)',
+    plannerDaysLabel: 'ኣብ ሰሙን መዓልታት',
+    plannerHoursLabel: 'ሰዓታት ኣብ ሓደ ክፍለ ግዜ',
+    plannerMonthlySessions: 'ክፍለ ግዜ ኣብ ወርሒ',
+    plannerWeeklyHours: 'ሰሙናዊ ሰዓታት',
+    plannerEstimatedMonthly: 'ግምታዊ ወርሓዊ ክፍሊት',
+    plannerOfflineNote: 'ናይ ኦንላይን ክፍሊት ኣየድልን — እንዳላማው ምስ ኣጽደቐ ካብ ሲስተም ወጻኢ ይፍጸም።',
   },
 };
 

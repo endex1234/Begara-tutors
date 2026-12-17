@@ -1,13 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Bookmark,
   CheckCircle2,
   Clock,
   FileCheck2,
+  Languages,
   MapPin,
   RotateCcw,
   Search,
   UserCheck,
+  X,
 } from 'lucide-react';
 import {
   TRANSLATIONS,
@@ -37,6 +40,18 @@ interface DirectorySectionProps {
   onProposeWithParent: (request: ParentRequest) => void;
 }
 
+type GradeBand = 'all' | 'kg' | 'g1_4' | 'g5_8' | 'g9_12';
+type SortMode = 'recommended' | 'lowest_rate' | 'experience';
+
+const BAND_GRADES: Record<Exclude<GradeBand, 'all'>, readonly string[]> = {
+  kg: ['KG 1', 'KG 2', 'KG 3'],
+  g1_4: ['Grade 1', 'Grade 2', 'Grade 3', 'Grade 4'],
+  g5_8: ['Grade 5', 'Grade 6', 'Grade 7', 'Grade 8'],
+  g9_12: ['Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'],
+};
+
+const SAVED_STORAGE_KEY = 'birhan_saved_ids';
+
 export const DirectorySection: React.FC<DirectorySectionProps> = ({
   t,
   lang,
@@ -48,30 +63,77 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
   onProposeWithTutor,
   onProposeWithParent,
 }) => {
+  const [gradeBand, setGradeBand] = useState<GradeBand>('all');
   const [gradeFilter, setGradeFilter] = useState<string>('all');
   const [placeFilter, setPlaceFilter] = useState<string>('all');
   const [villageQuery, setVillageQuery] = useState<string>('');
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [maxRateFilter, setMaxRateFilter] = useState<string>('');
+  const [sortMode, setSortMode] = useState<SortMode>('recommended');
+  const [savedOnly, setSavedOnly] = useState<boolean>(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
+  const [selectedTutor, setSelectedTutor] = useState<TutorProfile | null>(null);
+  const [selectedParent, setSelectedParent] = useState<ParentRequest | null>(null);
+  const [savedIds, setSavedIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(SAVED_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(savedIds));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [savedIds]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedTutor(null);
+        setSelectedParent(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const toggleSave = (id: string) => {
+    setSavedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
 
   const markBroken = (id: string) => {
     setBrokenImages((prev) => ({ ...prev, [id]: true }));
   };
 
   const hasActiveFilters =
+    gradeBand !== 'all' ||
     gradeFilter !== 'all' ||
     placeFilter !== 'all' ||
     subjectFilter !== 'all' ||
     villageQuery.trim() !== '' ||
-    maxRateFilter.trim() !== '';
+    maxRateFilter.trim() !== '' ||
+    savedOnly;
 
   const resetFilters = () => {
+    setGradeBand('all');
     setGradeFilter('all');
     setPlaceFilter('all');
     setSubjectFilter('all');
     setVillageQuery('');
     setMaxRateFilter('');
+    setSortMode('recommended');
+    setSavedOnly(false);
   };
 
   const allTutors = useMemo(() => {
@@ -85,7 +147,14 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
   }, [parentRequests]);
 
   const filteredTutors = useMemo(() => {
-    return allTutors.filter((tutor) => {
+    const matched = allTutors.filter((tutor) => {
+      if (savedOnly && !savedIds.includes(tutor.id)) return false;
+      if (
+        gradeBand !== 'all' &&
+        !tutor.gradesTaught.some((g) => BAND_GRADES[gradeBand].includes(g))
+      ) {
+        return false;
+      }
       if (gradeFilter !== 'all' && !tutor.gradesTaught.includes(gradeFilter)) return false;
       if (
         placeFilter !== 'all' &&
@@ -100,7 +169,8 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
           tutor.villagesCovered.some((v) => v.toLowerCase().includes(q)) ||
           tutor.languagesSpoken.some((l) => l.toLowerCase().includes(q)) ||
           tutor.city.toLowerCase().includes(q) ||
-          tutor.fullName.toLowerCase().includes(q);
+          tutor.fullName.toLowerCase().includes(q) ||
+          tutor.subjects.some((s) => s.toLowerCase().includes(q));
         if (!matchVillage) return false;
       }
       if (maxRateFilter.trim()) {
@@ -109,15 +179,35 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
       }
       return true;
     });
-  }, [allTutors, gradeFilter, placeFilter, subjectFilter, villageQuery, maxRateFilter]);
+
+    if (sortMode === 'lowest_rate') {
+      return [...matched].sort((a, b) => a.hourlyRateMin - b.hourlyRateMin);
+    }
+    if (sortMode === 'experience') {
+      return [...matched].sort((a, b) => b.experienceYears - a.experienceYears);
+    }
+    return matched;
+  }, [
+    allTutors,
+    savedOnly,
+    savedIds,
+    gradeBand,
+    gradeFilter,
+    placeFilter,
+    subjectFilter,
+    villageQuery,
+    maxRateFilter,
+    sortMode,
+  ]);
 
   const filteredParents = useMemo(() => {
-    return allParentRequests.filter((req) => {
+    const matched = allParentRequests.filter((req) => {
+      if (savedOnly && !savedIds.includes(req.id)) return false;
+      if (gradeBand !== 'all' && !BAND_GRADES[gradeBand].includes(req.gradeLevel)) {
+        return false;
+      }
       if (gradeFilter !== 'all' && req.gradeLevel !== gradeFilter) return false;
-      if (
-        placeFilter !== 'all' &&
-        req.village.toLowerCase() !== placeFilter.toLowerCase()
-      ) {
+      if (placeFilter !== 'all' && req.village.toLowerCase() !== placeFilter.toLowerCase()) {
         return false;
       }
       if (subjectFilter !== 'all' && !req.subjects.includes(subjectFilter)) return false;
@@ -126,7 +216,8 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
         const matchVillage =
           req.village.toLowerCase().includes(q) ||
           req.city.toLowerCase().includes(q) ||
-          req.studentName.toLowerCase().includes(q);
+          req.studentName.toLowerCase().includes(q) ||
+          req.subjects.some((s) => s.toLowerCase().includes(q));
         if (!matchVillage) return false;
       }
       if (maxRateFilter.trim()) {
@@ -135,7 +226,26 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
       }
       return true;
     });
-  }, [allParentRequests, gradeFilter, placeFilter, subjectFilter, villageQuery, maxRateFilter]);
+
+    if (sortMode === 'lowest_rate') {
+      return [...matched].sort((a, b) => a.budgetMin - b.budgetMin);
+    }
+    if (sortMode === 'experience') {
+      return [...matched].sort((a, b) => b.budgetMax - a.budgetMax);
+    }
+    return matched;
+  }, [
+    allParentRequests,
+    savedOnly,
+    savedIds,
+    gradeBand,
+    gradeFilter,
+    placeFilter,
+    subjectFilter,
+    villageQuery,
+    maxRateFilter,
+    sortMode,
+  ]);
 
   const availableVillages = useMemo(() => {
     const set = new Set<string>();
@@ -143,8 +253,16 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
     allParentRequests.forEach((req) => {
       if (req.village) set.add(req.village);
     });
-    return Array.from(set).slice(0, 12);
+    return Array.from(set).slice(0, 14);
   }, [allTutors, allParentRequests]);
+
+  const bandOptions: { id: GradeBand; label: string }[] = [
+    { id: 'all', label: t.bandAll },
+    { id: 'kg', label: 'KG 1–3' },
+    { id: 'g1_4', label: 'G1–G4' },
+    { id: 'g5_8', label: 'G5–G8' },
+    { id: 'g9_12', label: 'G9–G12' },
+  ];
 
   const controlClasses =
     'w-full px-3.5 py-2.5 text-sm bg-[#F8FAFC] hover:bg-white focus:bg-white border border-slate-200 rounded-xl text-slate-800 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]';
@@ -194,8 +312,60 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
           </div>
         </div>
 
-        {/* Filter Bar */}
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 mb-8 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-3">
+        {/* Filter Bar with Quick Grade Band Selector & Shortlist Toggle */}
+        <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 mb-8 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F8FAFC] border border-slate-200/80 rounded-xl">
+              {bandOptions.map((band) => {
+                const active = gradeBand === band.id;
+                return (
+                  <button
+                    key={band.id}
+                    type="button"
+                    onClick={() => {
+                      setGradeBand(band.id);
+                      if (band.id !== 'all') setGradeFilter('all');
+                    }}
+                    className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-[#0F766E] text-white shadow-xs font-semibold'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                    }`}
+                  >
+                    {band.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setSavedOnly((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap shrink-0 ${
+                  savedOnly
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-[#F8FAFC] text-slate-700 border-slate-200 hover:bg-white hover:border-slate-300'
+                }`}
+              >
+                <Bookmark className={`w-3.5 h-3.5 ${savedOnly ? 'fill-current' : ''}`} />
+                <span>{t.savedShortlistBtn}</span>
+                <span className="font-mono-nums opacity-80">({savedIds.length})</span>
+              </button>
+
+              <select
+                value={sortMode}
+                onChange={(e) => setSortMode(e.target.value as SortMode)}
+                aria-label="Sort directory"
+                className="px-3 py-1.5 text-xs font-medium bg-[#F8FAFC] hover:bg-white border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
+              >
+                <option value="recommended">{t.sortRecommended}</option>
+                <option value="lowest_rate">{t.sortLowestRate}</option>
+                <option value="experience">{t.sortMostExperience}</option>
+              </select>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -224,7 +394,10 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
 
             <select
               value={gradeFilter}
-              onChange={(e) => setGradeFilter(e.target.value)}
+              onChange={(e) => {
+                setGradeFilter(e.target.value);
+                if (e.target.value !== 'all') setGradeBand('all');
+              }}
               aria-label={t.filterAllGrades}
               className={controlClasses}
             >
@@ -262,12 +435,12 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
           </div>
 
           {hasActiveFilters && (
-            <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-xs text-slate-500">
+            <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs text-slate-500">
               <span>
                 <strong className="font-mono-nums text-slate-800">
                   {activeTab === 'tutors' ? filteredTutors.length : filteredParents.length}
                 </strong>{' '}
-                matches
+                results
               </span>
               <button
                 type="button"
@@ -308,98 +481,132 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredTutors.map((tutor) => (
-                <article
-                  key={tutor.id}
-                  className="group bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_14px_30px_-14px_rgba(15,23,42,0.12)] hover:border-slate-300 hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between gap-4"
-                >
-                  <div className="space-y-3.5">
-                    {/* Top Line: Photo + Name + Rate */}
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="flex items-center gap-3.5 min-w-0">
-                        {tutor.samplePhotoUrl && !brokenImages[tutor.id] ? (
-                          <img
-                            src={tutor.samplePhotoUrl}
-                            alt={tutor.fullName}
-                            referrerPolicy="no-referrer"
-                            onError={() => markBroken(tutor.id)}
-                            className="w-16 h-16 rounded-xl object-cover object-top ring-1 ring-slate-200/80 shrink-0"
-                          />
-                        ) : (
-                          <div className="w-16 h-16 rounded-xl bg-slate-100 ring-1 ring-slate-200/80 flex items-center justify-center text-sm font-bold text-slate-700 shrink-0">
-                            {tutor.fullName.slice(0, 2).toUpperCase()}
+              {filteredTutors.map((tutor) => {
+                const isSaved = savedIds.includes(tutor.id);
+                return (
+                  <article
+                    key={tutor.id}
+                    className="group bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_14px_30px_-14px_rgba(15,23,42,0.12)] hover:border-slate-300 hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-3.5">
+                      {/* Top Line: Photo + Name + Rate + Bookmark */}
+                      <div className="flex items-start justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTutor(tutor)}
+                          className="flex items-center gap-3.5 min-w-0 text-left flex-1 focus-visible:outline-2 focus-visible:outline-[#0F766E] rounded-xl"
+                        >
+                          {tutor.samplePhotoUrl && !brokenImages[tutor.id] ? (
+                            <img
+                              src={tutor.samplePhotoUrl}
+                              alt={tutor.fullName}
+                              referrerPolicy="no-referrer"
+                              onError={() => markBroken(tutor.id)}
+                              className="w-16 h-16 rounded-xl object-cover object-top ring-1 ring-slate-200/80 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-16 h-16 rounded-xl bg-slate-100 ring-1 ring-slate-200/80 flex items-center justify-center text-sm font-bold text-slate-700 shrink-0">
+                              {tutor.fullName.slice(0, 2).toUpperCase()}
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <h3 className="font-display text-base font-bold text-slate-900 group-hover:text-[#0F766E] transition-colors truncate">
+                              {tutor.fullName}
+                            </h3>
+                            <p className="text-xs text-slate-500 truncate mt-0.5">
+                              {tutor.educationSummary}
+                            </p>
+                            <p className="text-[11px] font-mono-nums text-slate-400 mt-0.5">
+                              {tutor.experienceYears} yrs exp
+                            </p>
                           </div>
+                        </button>
+
+                        <div className="flex flex-col items-end gap-1.5 shrink-0">
+                          <div className="text-right">
+                            <div className="font-mono-nums text-sm font-bold text-[#0F766E]">
+                              {tutor.hourlyRateMin}–{tutor.hourlyRateMax}
+                            </div>
+                            <div className="text-[11px] text-slate-500">{t.perHour}</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => toggleSave(tutor.id)}
+                            aria-label={t.saveItemTooltip}
+                            title={t.saveItemTooltip}
+                            className={`p-1.5 rounded-lg border transition-colors ${
+                              isSaved
+                                ? 'bg-slate-900 text-white border-slate-900'
+                                : 'bg-[#F8FAFC] text-slate-400 border-slate-200 hover:text-slate-700 hover:bg-white'
+                            }`}
+                          >
+                            <Bookmark className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Clean unboxed location & key details */}
+                      <div className="text-xs text-slate-600 flex items-center gap-1.5 truncate">
+                        <MapPin className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                        <span className="font-medium text-slate-800 shrink-0">{tutor.city}</span>
+                        <span aria-hidden="true" className="text-slate-300">·</span>
+                        <span className="truncate">{tutor.villagesCovered.join(', ')}</span>
+                      </div>
+
+                      <p className="text-sm text-slate-600 leading-relaxed line-clamp-2">
+                        {tutor.bio}
+                      </p>
+
+                      <div className="pt-3 border-t border-slate-100 space-y-1 text-xs text-slate-600">
+                        <div className="truncate">
+                          <span className="font-semibold text-slate-900">
+                            {formatGradeRangeSummary(tutor.gradesTaught, lang)}
+                          </span>
+                          <span aria-hidden="true" className="text-slate-300 mx-1.5">·</span>
+                          <span>{tutor.subjects.slice(0, 3).join(', ')}</span>
+                        </div>
+                        <div className="truncate text-slate-500">
+                          {tutor.languagesSpoken.join(' · ')}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-medium min-w-0">
+                        {tutor.nationalIdVerified && tutor.cvVerified ? (
+                          <span className="inline-flex items-center gap-1.5 text-[#0F766E] truncate">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{t.verifiedId}</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-amber-700 truncate">
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{t.pendingVerification}</span>
+                          </span>
                         )}
-                        <div className="min-w-0">
-                          <h3 className="font-display text-base font-bold text-slate-900 truncate">
-                            {tutor.fullName}
-                          </h3>
-                          <p className="text-xs text-slate-500 truncate mt-0.5">
-                            {tutor.educationSummary}
-                          </p>
-                        </div>
                       </div>
 
-                      <div className="text-right shrink-0">
-                        <div className="font-mono-nums text-sm font-bold text-[#0F766E]">
-                          {tutor.hourlyRateMin}–{tutor.hourlyRateMax}
-                        </div>
-                        <div className="text-[11px] text-slate-500">{t.perHour}</div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTutor(tutor)}
+                          className="px-3 py-2 text-xs font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          {t.viewDetails}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onProposeWithTutor(tutor)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <span>{t.proposeMatch}</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
-
-                    {/* Clean unboxed location & key details */}
-                    <div className="text-xs text-slate-600 flex items-center gap-1.5 truncate">
-                      <MapPin className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
-                      <span className="font-medium text-slate-800 shrink-0">{tutor.city}</span>
-                      <span aria-hidden="true" className="text-slate-300">·</span>
-                      <span className="truncate">{tutor.villagesCovered.join(', ')}</span>
-                    </div>
-
-                    <p className="text-sm text-slate-600 leading-relaxed line-clamp-2">
-                      {tutor.bio}
-                    </p>
-
-                    <div className="pt-3 border-t border-slate-100 space-y-1 text-xs text-slate-600">
-                      <div className="truncate">
-                        <span className="font-semibold text-slate-900">
-                          {formatGradeRangeSummary(tutor.gradesTaught, lang)}
-                        </span>
-                        <span aria-hidden="true" className="text-slate-300 mx-1.5">·</span>
-                        <span>{tutor.subjects.slice(0, 3).join(', ')}</span>
-                      </div>
-                      <div className="truncate text-slate-500">
-                        {tutor.languagesSpoken.join(' · ')}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 text-xs font-medium">
-                      {tutor.nationalIdVerified && tutor.cvVerified ? (
-                        <span className="inline-flex items-center gap-1.5 text-[#0F766E]">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>{t.verifiedId} · CV</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 text-amber-700">
-                          <Clock className="w-3.5 h-3.5" />
-                          <span>{t.pendingVerification}</span>
-                        </span>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onProposeWithTutor(tutor)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0"
-                    >
-                      <span>{t.proposeMatch}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           )
         ) : filteredParents.length === 0 ? (
@@ -418,101 +625,360 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredParents.map((req) => (
-              <article
-                key={req.id}
-                className="group bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_14px_30px_-14px_rgba(15,23,42,0.12)] hover:border-slate-300 hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between gap-4"
-              >
-                <div className="space-y-3.5">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      {req.samplePhotoUrl && !brokenImages[req.id] ? (
-                        <img
-                          src={req.samplePhotoUrl}
-                          alt={req.studentName}
-                          referrerPolicy="no-referrer"
-                          onError={() => markBroken(req.id)}
-                          className="w-16 h-16 rounded-xl object-cover ring-1 ring-slate-200/80 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-16 h-16 rounded-xl bg-slate-100 ring-1 ring-slate-200/80 flex items-center justify-center text-xs font-bold text-slate-700 shrink-0">
-                          {formatGradeLabel(req.gradeLevel, lang)}
+            {filteredParents.map((req) => {
+              const isSaved = savedIds.includes(req.id);
+              return (
+                <article
+                  key={req.id}
+                  className="group bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_14px_30px_-14px_rgba(15,23,42,0.12)] hover:border-slate-300 hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-3.5">
+                    <div className="flex items-start justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedParent(req)}
+                        className="flex items-center gap-3.5 min-w-0 text-left flex-1 focus-visible:outline-2 focus-visible:outline-[#0F766E] rounded-xl"
+                      >
+                        {req.samplePhotoUrl && !brokenImages[req.id] ? (
+                          <img
+                            src={req.samplePhotoUrl}
+                            alt={req.studentName}
+                            referrerPolicy="no-referrer"
+                            onError={() => markBroken(req.id)}
+                            className="w-16 h-16 rounded-xl object-cover ring-1 ring-slate-200/80 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-16 h-16 rounded-xl bg-slate-100 ring-1 ring-slate-200/80 flex items-center justify-center text-xs font-bold text-slate-700 shrink-0">
+                            {formatGradeLabel(req.gradeLevel, lang)}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <h3 className="font-display text-base font-bold text-slate-900 group-hover:text-[#0F766E] transition-colors truncate">
+                            {req.studentName}
+                          </h3>
+                          <p className="text-xs text-slate-500 truncate mt-0.5">
+                            {req.parentFirstName} · {formatGradeLabel(req.gradeLevel, lang)}
+                          </p>
                         </div>
+                      </button>
+
+                      <div className="flex flex-col items-end gap-1.5 shrink-0">
+                        <div className="text-right">
+                          <div className="font-mono-nums text-sm font-bold text-[#0F766E]">
+                            {req.budgetMin}–{req.budgetMax}
+                          </div>
+                          <div className="text-[11px] text-slate-500">{t.perHour}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => toggleSave(req.id)}
+                          aria-label={t.saveItemTooltip}
+                          title={t.saveItemTooltip}
+                          className={`p-1.5 rounded-lg border transition-colors ${
+                            isSaved
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-[#F8FAFC] text-slate-400 border-slate-200 hover:text-slate-700 hover:bg-white'
+                          }`}
+                        >
+                          <Bookmark className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="text-xs text-slate-600 flex items-center gap-1.5 truncate">
+                      <MapPin className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                      <span className="font-medium text-slate-800 truncate">
+                        {req.village}, {req.city}
+                      </span>
+                      {req.isBabyOrToddler && (
+                        <>
+                          <span aria-hidden="true" className="text-slate-300">·</span>
+                          <span className="font-medium text-amber-800 shrink-0">
+                            {t.babyStudentTag}
+                          </span>
+                        </>
                       )}
-                      <div className="min-w-0">
-                        <h3 className="font-display text-base font-bold text-slate-900 truncate">
-                          {req.studentName}
-                        </h3>
-                        <p className="text-xs text-slate-500 truncate mt-0.5">
-                          {req.parentFirstName} · {formatGradeLabel(req.gradeLevel, lang)}
-                        </p>
+                    </div>
+
+                    <p className="text-sm text-slate-600 leading-relaxed line-clamp-2">{req.notes}</p>
+
+                    <div className="pt-3 border-t border-slate-100 space-y-1 text-xs text-slate-600">
+                      <div className="truncate font-medium text-slate-800">
+                        {req.subjects.slice(0, 3).join(' · ')}
                       </div>
-                    </div>
-
-                    <div className="text-right shrink-0">
-                      <div className="font-mono-nums text-sm font-bold text-[#0F766E]">
-                        {req.budgetMin}–{req.budgetMax}
-                      </div>
-                      <div className="text-[11px] text-slate-500">{t.perHour}</div>
+                      {req.scheduleNote && (
+                        <div className="truncate text-slate-500">{req.scheduleNote}</div>
+                      )}
                     </div>
                   </div>
 
-                  <div className="text-xs text-slate-600 flex items-center gap-1.5 truncate">
-                    <MapPin className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
-                    <span className="font-medium text-slate-800 truncate">
-                      {req.village}, {req.city}
-                    </span>
-                    {req.isBabyOrToddler && (
-                      <>
-                        <span aria-hidden="true" className="text-slate-300">·</span>
-                        <span className="font-medium text-amber-800 shrink-0">{t.babyStudentTag}</span>
-                      </>
-                    )}
-                  </div>
-
-                  <p className="text-sm text-slate-600 leading-relaxed line-clamp-2">{req.notes}</p>
-
-                  <div className="pt-3 border-t border-slate-100 space-y-1 text-xs text-slate-600">
-                    <div className="truncate font-medium text-slate-800">
-                      {req.subjects.slice(0, 3).join(' · ')}
+                  <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-medium min-w-0">
+                      {req.nationalIdVerified ? (
+                        <span className="inline-flex items-center gap-1.5 text-[#0F766E] truncate">
+                          <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{t.verifiedId}</span>
+                        </span>
+                      ) : req.hasNationalId ? (
+                        <span className="inline-flex items-center gap-1.5 text-amber-700 truncate">
+                          <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{t.pendingVerification}</span>
+                        </span>
+                      ) : (
+                        <span className="text-red-700">Missing ID</span>
+                      )}
                     </div>
-                    {req.scheduleNote && (
-                      <div className="truncate text-slate-500">{req.scheduleNote}</div>
-                    )}
-                  </div>
-                </div>
 
-                <div className="pt-3.5 border-t border-slate-100 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-1.5 text-xs font-medium">
-                    {req.nationalIdVerified ? (
-                      <span className="inline-flex items-center gap-1.5 text-[#0F766E]">
-                        <UserCheck className="w-3.5 h-3.5" />
-                        <span>{t.verifiedId}</span>
-                      </span>
-                    ) : req.hasNationalId ? (
-                      <span className="inline-flex items-center gap-1.5 text-amber-700">
-                        <FileCheck2 className="w-3.5 h-3.5" />
-                        <span>{t.pendingVerification}</span>
-                      </span>
-                    ) : (
-                      <span className="text-red-700">Missing ID</span>
-                    )}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedParent(req)}
+                        className="px-3 py-2 text-xs font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        {t.viewDetails}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onProposeWithParent(req)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <span>{t.proposeMatch}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onProposeWithParent(req)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <span>{t.proposeMatch}</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         )}
       </div>
+
+      {/* Tutor Full Profile Quick-View Modal */}
+      {selectedTutor && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setSelectedTutor(null)}
+        >
+          <div
+            className="bg-white border border-slate-200/90 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 space-y-6 animate-view-enter"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-5">
+              <div className="flex items-center gap-4 min-w-0">
+                {selectedTutor.samplePhotoUrl && !brokenImages[selectedTutor.id] ? (
+                  <img
+                    src={selectedTutor.samplePhotoUrl}
+                    alt={selectedTutor.fullName}
+                    referrerPolicy="no-referrer"
+                    onError={() => markBroken(selectedTutor.id)}
+                    className="w-20 h-20 rounded-2xl object-cover object-top ring-1 ring-slate-200/80 shrink-0"
+                  />
+                ) : (
+                  <div className="w-20 h-20 rounded-2xl bg-slate-100 ring-1 ring-slate-200/80 flex items-center justify-center text-lg font-bold text-slate-700 shrink-0">
+                    {selectedTutor.fullName.slice(0, 2).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <h3 className="font-display text-xl font-bold text-slate-900 truncate">
+                    {selectedTutor.fullName}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                    {selectedTutor.educationSummary}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    <span className="font-mono-nums font-semibold text-[#0F766E]">
+                      {selectedTutor.hourlyRateMin}–{selectedTutor.hourlyRateMax} {t.perHour}
+                    </span>{' '}
+                    · <span className="font-mono-nums">{selectedTutor.experienceYears} yrs</span> ·{' '}
+                    {selectedTutor.city}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedTutor(null)}
+                className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors shrink-0"
+                aria-label="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <h4 className="text-xs font-semibold text-slate-500 mb-1.5">
+                  {t.tutorBioLabel}
+                </h4>
+                <p className="text-sm text-slate-700 leading-relaxed">{selectedTutor.bio}</p>
+              </div>
+
+              <div>
+                <h4 className="text-xs font-semibold text-slate-500 mb-2">
+                  {t.gradesTaughtLabel}
+                </h4>
+                <div className="grid grid-cols-5 sm:grid-cols-8 gap-1.5">
+                  {GRADE_LEVELS.map((grade) => {
+                    const active = selectedTutor.gradesTaught.includes(grade);
+                    return (
+                      <div
+                        key={grade}
+                        className={`px-2 py-1.5 text-[11px] text-center rounded-lg border font-medium ${
+                          active
+                            ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                            : 'bg-[#F8FAFC] text-slate-400 border-slate-200/80'
+                        }`}
+                      >
+                        {formatGradeLabel(grade, lang)}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100 text-xs sm:text-sm">
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500 mb-1">
+                    {t.subjectsLabel}
+                  </span>
+                  <p className="text-slate-800">{selectedTutor.subjects.join(' · ')}</p>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500 mb-1">
+                    {t.villagesCoveredLabel}
+                  </span>
+                  <p className="text-slate-800">
+                    {selectedTutor.city}: {selectedTutor.villagesCovered.join(', ')}
+                  </p>
+                </div>
+                <div className="sm:col-span-2 flex items-center gap-2 text-xs text-slate-600">
+                  <Languages className="w-4 h-4 text-[#0F766E] shrink-0" />
+                  <span>{selectedTutor.languagesSpoken.join(' · ')}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs font-medium text-[#0F766E] inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {selectedTutor.nationalIdVerified && selectedTutor.cvVerified
+                    ? `${t.verifiedId} · ${t.verifiedCv}`
+                    : t.pendingVerification}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = selectedTutor;
+                  setSelectedTutor(null);
+                  onProposeWithTutor(target);
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors"
+              >
+                <span>{t.proposeMatch}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Parent Request Full Profile Quick-View Modal */}
+      {selectedParent && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setSelectedParent(null)}
+        >
+          <div
+            className="bg-white border border-slate-200/90 rounded-2xl shadow-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-8 space-y-6 animate-view-enter"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-5">
+              <div className="flex items-center gap-4 min-w-0">
+                {selectedParent.samplePhotoUrl && !brokenImages[selectedParent.id] ? (
+                  <img
+                    src={selectedParent.samplePhotoUrl}
+                    alt={selectedParent.studentName}
+                    referrerPolicy="no-referrer"
+                    onError={() => markBroken(selectedParent.id)}
+                    className="w-20 h-20 rounded-2xl object-cover ring-1 ring-slate-200/80 shrink-0"
+                  />
+                ) : (
+                  <div className="w-20 h-20 rounded-2xl bg-slate-100 ring-1 ring-slate-200/80 flex items-center justify-center text-sm font-bold text-slate-700 shrink-0">
+                    {formatGradeLabel(selectedParent.gradeLevel, lang)}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <h3 className="font-display text-xl font-bold text-slate-900 truncate">
+                    {selectedParent.studentName}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                    {selectedParent.parentFirstName} · {formatGradeLabel(selectedParent.gradeLevel, lang)}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-1">
+                    <span className="font-mono-nums font-semibold text-[#0F766E]">
+                      {selectedParent.budgetMin}–{selectedParent.budgetMax} {t.perHour}
+                    </span>{' '}
+                    · {selectedParent.village}, {selectedParent.city}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedParent(null)}
+                className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors shrink-0"
+                aria-label="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <h4 className="text-xs font-semibold text-slate-500 mb-1.5">{t.notesLabel}</h4>
+                <p className="text-sm text-slate-700 leading-relaxed">{selectedParent.notes}</p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100 text-xs sm:text-sm">
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500 mb-1">
+                    {t.subjectsLabel}
+                  </span>
+                  <p className="text-slate-800">{selectedParent.subjects.join(' · ')}</p>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold text-slate-500 mb-1">
+                    {t.scheduleLabel}
+                  </span>
+                  <p className="text-slate-800">{selectedParent.scheduleNote || 'Flexible'}</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs font-medium text-[#0F766E] inline-flex items-center gap-1.5">
+                <UserCheck className="w-4 h-4" />
+                <span>
+                  {selectedParent.nationalIdVerified ? t.verifiedId : t.pendingVerification}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = selectedParent;
+                  setSelectedParent(null);
+                  onProposeWithParent(target);
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors"
+              >
+                <span>{t.proposeMatch}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 };

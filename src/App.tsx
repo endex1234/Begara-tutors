@@ -28,6 +28,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { HeaderNav, type ActiveSection } from './components/HeaderNav';
 import { HeroShowcase } from './components/HeroShowcase';
 import { DirectorySection } from './components/DirectorySection';
+import { TuitionPlannerSection } from './components/TuitionPlannerSection';
 import { ParentApplicationForm } from './components/ParentApplicationForm';
 import { TutorApplicationForm } from './components/TutorApplicationForm';
 import { AgreementsSection } from './components/AgreementsSection';
@@ -347,6 +348,13 @@ function BirhanTutorsApp() {
               loading={loadingDirectory}
               onProposeWithTutor={(tutor) => setProposeTutor(tutor)}
               onProposeWithParent={(req) => setProposeParent(req)}
+            />
+
+            <TuitionPlannerSection
+              t={t}
+              lang={lang}
+              onGoParentForm={() => navigateToSection('parent-apply')}
+              onGoTutorForm={() => navigateToSection('tutor-apply')}
             />
 
             {/* Bottom Role Entry CTA Band */}

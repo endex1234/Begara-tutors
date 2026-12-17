@@ -62,10 +62,14 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
 
   return (
     <section className="relative bg-white border-b border-slate-200 overflow-hidden">
-      {/* Subtle architectural canvas grid fading gently toward bottom */}
+      {/* Subtle architectural canvas grid + soft emerald light wash */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-editorial-grid [mask-image:linear-gradient(to_bottom,white_35%,transparent_100%)]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 right-[-10%] w-[560px] h-[560px] rounded-full bg-[#0F766E]/[0.045] blur-3xl"
       />
 
       <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-12 lg:pt-8 lg:pb-14">
