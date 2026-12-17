@@ -166,6 +166,14 @@ export interface TranslationDict {
   assistantPrompt1: string;
   assistantPrompt2: string;
   assistantPrompt3: string;
+  installAppBtn: string;
+  installModalTitle: string;
+  installIosStep1: string;
+  installIosStep2: string;
+  installIosStep3: string;
+  installBrowserHint: string;
+  installGotItBtn: string;
+  offlineBanner: string;
 }
 
 export const TRANSLATIONS: Record<Language, TranslationDict> = {
@@ -328,6 +336,14 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     assistantPrompt1: 'Which tutors are available in Jemo or Ayertena?',
     assistantPrompt2: 'What parent tutoring requests and budgets are open right now?',
     assistantPrompt3: 'Which tutors teach Mathematics or KG 1–3?',
+    installAppBtn: 'Install App',
+    installModalTitle: 'Install Birhan Tutors App',
+    installIosStep1: 'Tap the Share icon at the bottom of Safari',
+    installIosStep2: 'Scroll down and tap "Add to Home Screen"',
+    installIosStep3: 'Tap "Add" to launch Birhan Tutors like a native app',
+    installBrowserHint: 'Open this page directly in Chrome, Edge, or Android browser and click the Install icon in the address bar or browser menu ("Install app" / "Add to Home screen").',
+    installGotItBtn: 'Got it',
+    offlineBanner: 'You are offline — showing cached content',
   },
 
   am: {
@@ -489,6 +505,14 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     assistantPrompt1: 'በጀሞ ወይም በአየር ጤና የሚገኙ መምህራን እነማን ናቸው?',
     assistantPrompt2: 'አሁን ክፍት የሆኑ የወላጅ ጥያቄዎች እና በጀቶች ምንድን ናቸው?',
     assistantPrompt3: 'ሒሳብ ወይም KG 1–3 የሚያስተምሩ መምህራን እነማን ናቸው?',
+    installAppBtn: 'አፑን ጫን',
+    installModalTitle: 'ብርሃን ቲውተርስን እንደ መተግበሪያ ይጫኑ',
+    installIosStep1: 'በSafari ታችኛው ክፍል ያለውን የShare አዝራር ይንኩ',
+    installIosStep2: 'ወደ ታች ይውረዱ እና "Add to Home Screen" የሚለውን ይንኩ',
+    installIosStep3: '"Add" የሚለውን ነክተው በስልክዎ ላይ ይጫኑ',
+    installBrowserHint: 'ይህን ገጽ በChrome፣ Edge ወይም Android ብራውዘር ከፍተው በአድራሻ መስመሩ ወይም በሜኑው ውስጥ "Install app" / "Add to Home screen" የሚለውን ይጫኑ።',
+    installGotItBtn: 'ገባኝ',
+    offlineBanner: 'ኢንተርኔት የለም — የተቀመጠ መረጃ እያሳየ ነው',
   },
 
   om: {
@@ -650,6 +674,14 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     assistantPrompt1: 'Barsiisonni Jemo ykn Ayertena keessa jiran eenyufa’i?',
     assistantPrompt2: 'Gaaffiin maatii fi bajanni amma banaa ta’e maali?',
     assistantPrompt3: 'Barsiisonni Herrega ykn KG 1–3 barsiisan eenyufa’i?',
+    installAppBtn: 'Appii Buufadhu',
+    installModalTitle: 'Birhan Tutors Akka Appiitti Fe’i',
+    installIosStep1: 'Mallattoo Share jala Safari irra jiru tuqi',
+    installIosStep2: 'Gadi bu’iitii "Add to Home Screen" tuqi',
+    installIosStep3: 'Meeshaa kee irratti fe’uuf "Add" tuqi',
+    installBrowserHint: 'Fuula kana kallattiin Chrome, Edge ykn Android browser keessatti banii menu irraa "Install app" / "Add to Home screen" filadhu.',
+    installGotItBtn: 'Hubadheera',
+    offlineBanner: 'Intarneetiin hin jiru — odeeffannoo kuufame agarsiisaa jira',
   },
 
   ti: {
@@ -811,6 +843,14 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     assistantPrompt1: 'ኣብ ጀሞ ወይ ኣየር ጤና ዝርከቡ መምህራን መን እዮም?',
     assistantPrompt2: 'ሕጂ ክፉታት ዝኾኑ ጠለባት ወለድን ባጀትን እንታይ እዮም?',
     assistantPrompt3: 'ሒሳብ ወይ KG 1–3 ዝምህሩ መምህራን መን እዮም?',
+    installAppBtn: 'ኣፕ ጽዓን',
+    installModalTitle: 'ብርሃን ቲውተርስ ከም ኣፕ ጽዓን',
+    installIosStep1: 'ኣብ ታሕቲ Safari ዘሎ ምልክት Share ጠውቕ',
+    installIosStep2: 'ንታሕቲ ወሪድካ "Add to Home Screen" ምረጽ',
+    installIosStep3: 'ኣብ መሳርሒኻ ንምጽዓን "Add" ጠውቕ',
+    installBrowserHint: 'ነዚ ገጽ ብChrome፣ Edge ወይ Android ብራውዘር ከፊትኩም ካብ ሜኑ "Install app" / "Add to Home screen" ምረጹ።',
+    installGotItBtn: 'ተረዲኡኒ',
+    offlineBanner: 'ኢንተርኔት የለን — ዝተዓቀበ ትሕዝቶ የርኢ ኣሎ',
   },
 };
 

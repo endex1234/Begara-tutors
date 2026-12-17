@@ -38,6 +38,7 @@ import { ChatSection } from './components/ChatSection';
 import { AdminPortalSection } from './components/AdminPortalSection';
 import { MatchProposalModal } from './components/MatchProposalModal';
 import { AssistantChatbot } from './components/AssistantChatbot';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 function BirhanTutorsApp() {
   const [lang, setLang] = useState<Language>(() => {
@@ -310,6 +311,7 @@ function BirhanTutorsApp() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
+      <OfflineIndicator t={t} />
       <HeaderNav
         t={t}
         activeSection={activeSection}

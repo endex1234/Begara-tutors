@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { LogIn, Menu, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type { TranslationDict } from '../i18n/translations';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export type ActiveSection =
   | 'directory'
@@ -100,8 +101,9 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: 1 primary action */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Zone 3: Install App & Primary Auth Action */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <PWAInstallButton t={t} />
           {user ? (
             <button
               type="button"
@@ -155,6 +157,9 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
               {item.id === 'admin' && isAdmin ? ' *' : ''}
             </button>
           ))}
+          <div className="pt-2 mt-1 border-t border-slate-100 sm:hidden">
+            <PWAInstallButton t={t} compactOnMobile={false} />
+          </div>
         </div>
       )}
     </header>
