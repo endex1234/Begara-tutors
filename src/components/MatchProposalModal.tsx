@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { AlertCircle, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Tag, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { formatGradeLabel, type TranslationDict } from '../i18n/translations';
-import type { Language, ParentRequest, TutorProfile } from '../types';
+import type { Language, ParentRequest, PromoCode, TutorProfile } from '../types';
 import { generateSafeId } from '../utils/fileUpload';
+import { formatSlotLabel } from './TutorAvailabilityGrid';
 
 interface MatchProposalModalProps {
   t: TranslationDict;
@@ -14,10 +15,12 @@ interface MatchProposalModalProps {
   isAdmin: boolean;
   targetTutor: TutorProfile | null;
   targetParent: ParentRequest | null;
+  initialIsTrial?: boolean;
   myParentRequests: ParentRequest[];
   myTutorProfiles: TutorProfile[];
   allLiveParents: ParentRequest[];
   allLiveTutors: TutorProfile[];
+  promoCodes?: PromoCode[];
   onClose: () => void;
   onSignIn: () => void;
   onSuccess: () => void;
@@ -32,10 +35,12 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
   isAdmin,
   targetTutor,
   targetParent,
+  initialIsTrial = false,
   myParentRequests,
   myTutorProfiles,
   allLiveParents,
   allLiveTutors,
+  promoCodes = [],
   onClose,
   onSignIn,
   onSuccess,
@@ -55,8 +60,33 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
   const [agreedHourlyRate, setAgreedHourlyRate] = useState<number>(
     targetTutor?.hourlyRateMin || targetParent?.budgetMin || 250
   );
+  const [isTrial, setIsTrial] = useState<boolean>(initialIsTrial);
+  const [trialSlot, setTrialSlot] = useState<string>(
+    targetTutor?.weeklyAvailability?.[0] || ''
+  );
+  const [promoInput, setPromoInput] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    setIsTrial(initialIsTrial);
+    setTrialSlot(targetTutor?.weeklyAvailability?.[0] || '');
+    setAgreedHourlyRate(targetTutor?.hourlyRateMin || targetParent?.budgetMin || 250);
+    setPromoInput('');
+  }, [initialIsTrial, targetTutor, targetParent]);
+
+  const normalizedPromo = promoInput.trim().toUpperCase();
+  const matchedPromo = normalizedPromo
+    ? promoCodes.find((p) => p.active && p.code.toUpperCase() === normalizedPromo) || null
+    : null;
+  const computedDiscountEtb = matchedPromo
+    ? matchedPromo.discountType === 'percent'
+      ? Math.max(
+          0,
+          Math.min(50000, Math.round((Math.max(50, Number(agreedHourlyRate) || 250) * matchedPromo.discountValue) / 100))
+        )
+      : Math.max(0, Math.min(50000, Math.round(matchedPromo.discountValue)))
+    : 0;
 
   if (!targetTutor && !targetParent) return null;
 
@@ -106,6 +136,10 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
         parentOfflineFeePaid: false,
         tutorOfflineFeePaid: false,
         offlineFeeReceiptNote: '',
+        isTrial,
+        trialSlot: isTrial ? trialSlot.slice(0, 40) : '',
+        promoCode: matchedPromo ? matchedPromo.code : '',
+        discountEtb: matchedPromo ? computedDiscountEtb : 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -127,7 +161,9 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
       <div className="bg-white border border-slate-200/90 rounded-2xl shadow-2xl max-w-lg w-full p-6 sm:p-7 space-y-5 animate-view-enter">
         <div className="flex items-start justify-between gap-4 pb-4 border-b border-slate-100">
           <div>
-            <h3 className="font-display text-lg font-bold text-slate-900">{t.proposeMatch}</h3>
+            <h3 className="font-display text-lg font-bold text-slate-900">
+              {isTrial ? t.trialRequestTitle : t.proposeMatch}
+            </h3>
             <p className="text-xs text-slate-600 mt-1">
               {targetTutor
                 ? `Tutor: ${targetTutor.fullName}`
@@ -270,6 +306,47 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
               </div>
             )}
 
+            <div className="p-3 bg-[#F8FAFC] border border-slate-200 rounded-xl space-y-2.5">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isTrial}
+                  onChange={(e) => setIsTrial(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-[#0F766E] focus:ring-[#0F766E]"
+                />
+                <span>{t.trialRequestTitle}</span>
+              </label>
+              {isTrial && (
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    {t.trialSlotLabel}
+                  </label>
+                  {chosenTutor?.weeklyAvailability && chosenTutor.weeklyAvailability.length > 0 ? (
+                    <select
+                      value={trialSlot}
+                      onChange={(e) => setTrialSlot(e.target.value)}
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#0F766E]"
+                    >
+                      {chosenTutor.weeklyAvailability.map((slot) => (
+                        <option key={slot} value={slot}>
+                          {formatSlotLabel(slot, t)}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={trialSlot}
+                      onChange={(e) => setTrialSlot(e.target.value)}
+                      placeholder="e.g. Sat morning"
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#0F766E]"
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                 Proposed Hourly Rate (ETB / hr)
@@ -283,6 +360,38 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
                 onChange={(e) => setAgreedHourlyRate(Number(e.target.value))}
                 className="w-full px-3.5 py-2.5 text-sm bg-[#F8FAFC] focus:bg-white border border-slate-200 rounded-xl font-mono-nums focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                {t.promoCodeLabel}
+              </label>
+              <div className="relative">
+                <Tag className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={promoInput}
+                  onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                  placeholder="e.g. BIRHAN10"
+                  className="w-full pl-9 pr-3.5 py-2 text-xs bg-[#F8FAFC] focus:bg-white border border-slate-200 rounded-xl font-mono-nums uppercase focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
+                />
+              </div>
+              {normalizedPromo && matchedPromo && (
+                <p className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0F766E]">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>
+                    {t.promoAppliedLabel}: {matchedPromo.code} (
+                    {matchedPromo.discountType === 'percent'
+                      ? `${matchedPromo.discountValue}% off · ${computedDiscountEtb} ETB`
+                      : `${computedDiscountEtb} ETB off`}
+                    )
+                  </span>
+                </p>
+              )}
+              {normalizedPromo && !matchedPromo && (
+                <p className="mt-1.5 text-[11px] font-medium text-amber-700">{t.promoInvalidLabel}</p>
+              )}
             </div>
 
             {errorMsg && (

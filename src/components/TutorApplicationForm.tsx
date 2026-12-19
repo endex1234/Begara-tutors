@@ -20,6 +20,7 @@ import {
   type ProcessedUpload,
   type ProfilePhotoUpload,
 } from '../utils/fileUpload';
+import { TutorAvailabilityGrid } from './TutorAvailabilityGrid';
 
 interface TutorApplicationFormProps {
   t: TranslationDict;
@@ -98,6 +99,12 @@ export const TutorApplicationForm: React.FC<TutorApplicationFormProps> = ({
   const [nationalIdUpload, setNationalIdUpload] = useState<ProcessedUpload | null>(null);
   const [cvUpload, setCvUpload] = useState<ProcessedUpload | null>(null);
   const [profilePhoto, setProfilePhoto] = useState<ProfilePhotoUpload | null>(null);
+  const [weeklyAvailability, setWeeklyAvailability] = useState<string[]>([
+    'Mon_afternoon',
+    'Wed_afternoon',
+    'Fri_afternoon',
+    'Sat_morning',
+  ]);
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -290,6 +297,7 @@ export const TutorApplicationForm: React.FC<TutorApplicationFormProps> = ({
         cvVerified: false,
         status: 'pending_review',
         profilePhotoDataUrl: profilePhoto?.dataUrl || '',
+        weeklyAvailability: weeklyAvailability.slice(0, 21),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -903,6 +911,25 @@ export const TutorApplicationForm: React.FC<TutorApplicationFormProps> = ({
                   ))}
                 </div>
               )}
+            </div>
+
+            {/* Weekly Availability Grid */}
+            <div className="pt-4 border-t border-slate-100 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-700">
+                  {t.availabilityLabel}
+                </label>
+                <span className="font-mono-nums text-[11px] text-slate-500">
+                  {weeklyAvailability.length}/21 slots
+                </span>
+              </div>
+              <div className="p-3 bg-[#F8FAFC] border border-slate-200/80 rounded-xl">
+                <TutorAvailabilityGrid
+                  t={t}
+                  selectedSlots={weeklyAvailability}
+                  onChange={setWeeklyAvailability}
+                />
+              </div>
             </div>
           </div>
 

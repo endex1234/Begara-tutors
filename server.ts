@@ -13,7 +13,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const MAX_STUDY_UPLOADS_PER_USER = 2;
+const ADMIN_EMAIL = 'nbrete2013@gmail.com';
 const studyUploadHashesByUid = new Map<string, Set<string>>();
+const assistantAskedUids = new Set<string>();
+const assistantInFlightUids = new Set<string>();
 
 function getFirebaseProjectConfig(): { projectId: string; firestoreDatabaseId: string } | null {
   try {
@@ -93,6 +96,30 @@ async function isVerifiedPublishedLibraryFile(
       };
       const firstChunk = chunkJson.fields?.data?.stringValue || '';
       return firstChunk.length > 0 && fileDataUrl.startsWith(firstChunk);
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function hasPersistedAssistantUsage(uid: string, idToken: string): Promise<boolean> {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(uid)) return false;
+  const cfg = getFirebaseProjectConfig();
+  if (!cfg) return false;
+  try {
+    const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      cfg.projectId
+    )}/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}/documents/assistantUsage/${encodeURIComponent(
+      uid
+    )}`;
+    const res = await fetch(docUrl, {
+      headers: { Authorization: `Bearer ${idToken}` },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (res.ok) {
+      assistantAskedUids.add(uid);
+      return true;
     }
     return false;
   } catch {
@@ -189,6 +216,77 @@ function formatDirectoryContext(
   ].join('\n');
 }
 
+type InteractionCreateParams = Parameters<GoogleGenAI['interactions']['create']>[0];
+
+function getHttpStatusFromError(err: unknown): number {
+  if (typeof err === 'object' && err !== null) {
+    const rec = err as { status?: unknown; statusCode?: unknown; cause?: { status?: unknown } };
+    if (typeof rec.status === 'number') return rec.status;
+    if (typeof rec.statusCode === 'number') return rec.statusCode;
+    if (typeof rec.cause?.status === 'number') return rec.cause.status;
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/\b429\b|rate limit|resource_exhausted|too_many_requests/i.test(msg)) return 429;
+  if (/\b503\b|high demand|overloaded|unavailable/i.test(msg)) return 503;
+  return 502;
+}
+
+function getRetryDelayMs(err: unknown): number {
+  const msg = err instanceof Error ? err.message : String(err);
+  const match = msg.match(/retry in\s+(\d+(?:\.\d+)?)\s*s/i);
+  if (match) {
+    const secs = Number(match[1]);
+    if (Number.isFinite(secs) && secs > 0) {
+      return Math.min(Math.ceil(secs * 1000) + 250, 8000);
+    }
+  }
+  return 2000;
+}
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function createGeminiInteraction(
+  apiKey: string,
+  params: Omit<InteractionCreateParams, 'model' | 'stream'>
+) {
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+
+  const attempts: Array<{ model: string; thinkingLevel: 'low' | 'minimal' }> = [
+    { model: 'gemini-helium', thinkingLevel: 'low' },
+    { model: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal' },
+    { model: 'gemini-helium', thinkingLevel: 'low' },
+  ];
+
+  let lastErr: unknown;
+  for (let i = 0; i < attempts.length; i += 1) {
+    const attempt = attempts[i];
+    try {
+      return await ai.interactions.create({
+        ...params,
+        model: attempt.model,
+        generation_config: { thinking_level: attempt.thinkingLevel },
+        stream: false,
+        store: false,
+      });
+    } catch (err) {
+      lastErr = err;
+      const status = getHttpStatusFromError(err);
+      const isTransient = status === 429 || status === 503;
+      if (!isTransient || i === attempts.length - 1) {
+        throw err;
+      }
+      const delay = i === 0 ? 500 : getRetryDelayMs(err);
+      await waitMs(delay);
+    }
+  }
+  throw lastErr;
+}
+
 async function createApp() {
   const app = express();
   app.use(express.json({ limit: '5mb' }));
@@ -198,6 +296,62 @@ async function createApp() {
     if (!apiKey) {
       res.status(503).json({
         error: 'Assistant is not configured yet (missing GEMINI_API_KEY on server).',
+      });
+      return;
+    }
+
+    const authHeader =
+      typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+    const idToken = authHeader.startsWith('Bearer ')
+      ? authHeader.slice('Bearer '.length).trim()
+      : '';
+
+    if (!idToken) {
+      res.status(401).json({
+        error: 'Please sign in with Google before asking the Info Bot.',
+      });
+      return;
+    }
+
+    const adminApp = getFirebaseAdminApp();
+    if (!adminApp) {
+      res.status(503).json({
+        error: 'Authentication verification is unavailable on server.',
+      });
+      return;
+    }
+
+    let authenticatedUid = '';
+    try {
+      const decoded = await getAdminAuth(adminApp).verifyIdToken(idToken);
+      if (!decoded?.uid) {
+        res.status(401).json({
+          error: 'Please sign in with Google before asking the Info Bot.',
+        });
+        return;
+      }
+      authenticatedUid = decoded.uid;
+    } catch {
+      res.status(401).json({
+        error: 'Your sign-in session is invalid or expired. Please sign in with Google again.',
+      });
+      return;
+    }
+
+    if (
+      assistantAskedUids.has(authenticatedUid) ||
+      (await hasPersistedAssistantUsage(authenticatedUid, idToken))
+    ) {
+      res.status(429).json({
+        error:
+          'Question limit reached (1 / 1 used). Each signed-in account can ask the Info Bot once.',
+      });
+      return;
+    }
+
+    if (assistantInFlightUids.has(authenticatedUid)) {
+      res.status(429).json({
+        error: 'Your Info Bot question is already being processed. Please wait a moment.',
       });
       return;
     }
@@ -253,47 +407,38 @@ async function createApp() {
       }))
       .filter((p) => p.studentName.length > 0 || p.parentFirstName.length > 0);
 
-    const rawHistory = Array.isArray(body?.history) ? body.history.slice(-10) : [];
-    const history: HistoryTurn[] = rawHistory
-      .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
-      .map((h) => ({
-        role: h.role === 'assistant' ? ('assistant' as const) : ('user' as const),
-        text: sanitizeString(h.text, 1000),
-      }))
-      .filter((h) => h.text.length > 0);
-
     const systemInstruction = formatDirectoryContext(tutors, parents, isAdmin, lang);
 
-    const conversationTranscript =
-      history.length > 0
-        ? `Previous conversation:\n${history
-            .map((h) => `${h.role === 'user' ? 'User' : 'Assistant'}: ${h.text}`)
-            .join('\n')}\n\nLatest question: ${message}`
-        : message;
-
+    assistantInFlightUids.add(authenticatedUid);
     try {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
-
-      const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
-        input: conversationTranscript,
+      const interaction = await createGeminiInteraction(apiKey, {
+        input: message,
         system_instruction: systemInstruction,
-        generation_config: { thinking_level: 'low' },
-        store: false,
       });
 
       const reply =
         interaction.output_text?.trim() ||
         'I could not generate a response right now. Please try rephrasing your question.';
 
+      assistantAskedUids.add(authenticatedUid);
       res.json({ reply });
     } catch (err) {
-      console.error('Gemini assistant error:', err);
-      const errMsg = err instanceof Error ? err.message : 'Assistant request failed.';
-      res.status(502).json({ error: errMsg });
+      const status = getHttpStatusFromError(err);
+      if (status === 429) {
+        res.status(429).json({
+          error: 'The AI assistant is busy right now (rate limit reached). Please wait a few seconds and try again.',
+        });
+      } else if (status === 503) {
+        res.status(503).json({
+          error: 'The AI assistant is temporarily experiencing high demand. Please try again in a moment.',
+        });
+      } else {
+        console.error('Gemini assistant error:', err);
+        const errMsg = err instanceof Error ? err.message : 'Assistant request failed.';
+        res.status(502).json({ error: errMsg });
+      }
+    } finally {
+      assistantInFlightUids.delete(authenticatedUid);
     }
   });
 
@@ -308,12 +453,24 @@ async function createApp() {
 
     const body = req.body as Record<string, unknown> | undefined;
     const rawMode = sanitizeString(body?.mode, 20);
-    const mode: 'notes' | 'questions' | 'answers' | 'qa' =
-      rawMode === 'questions' || rawMode === 'answers' || rawMode === 'qa'
+    const mode: 'notes' | 'questions' | 'answers' | 'qa' | 'quiz' | 'exam' | 'hint' | 'flashcards' | 'lesson_plan' =
+      rawMode === 'questions' ||
+      rawMode === 'answers' ||
+      rawMode === 'qa' ||
+      rawMode === 'quiz' ||
+      rawMode === 'exam' ||
+      rawMode === 'hint' ||
+      rawMode === 'flashcards' ||
+      rawMode === 'lesson_plan'
         ? rawMode
         : 'notes';
 
     const gradeLevel = sanitizeString(body?.gradeLevel, 24) || 'Grade 8';
+    const durationMinutesRaw = Number(body?.durationMinutes);
+    const durationMinutes =
+      durationMinutesRaw === 60 || durationMinutesRaw === 90 || durationMinutesRaw === 120
+        ? durationMinutesRaw
+        : 60;
     const subject = sanitizeString(body?.subject, 80) || 'General';
     const chapterTitle = sanitizeString(body?.chapterTitle, 180) || 'Ethiopian Curriculum Topic';
     const chapterNotes = sanitizeString(body?.chapterNotes, 8000);
@@ -476,6 +633,64 @@ async function createApp() {
       ]
         .filter(Boolean)
         .join('\n\n');
+    } else if (mode === 'quiz') {
+      taskPrompt = [
+        `Create an interactive 5-question Multiple-Choice Quiz for "${chapterTitle}" (${subject}, ${gradeLevel}).`,
+        `Respond ONLY with valid JSON (no markdown fences, no commentary) matching this exact shape:`,
+        `{"quiz":[{"question":"...","options":["...","...","...","..."],"correctIndex":0,"explanation":"...","topic":"..."}]}`,
+        `Each item must have exactly 4 distinct options, correctIndex as integer 0..3, a concise 1-sentence explanation, and a short 2-3 word topic label for weak-topic tracking.`,
+        studentPrompt ? `Special focus from student: ${studentPrompt}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    } else if (mode === 'exam') {
+      taskPrompt = [
+        `Create a realistic 10-question Ethiopian National Exam practice mock test for ${gradeLevel} ${subject}${chapterTitle ? ` (focus: "${chapterTitle}")` : ''}.`,
+        `Match the style and rigor of the Ethiopian Ministry of Education ${gradeLevel === 'Grade 8' ? 'Grade 8 Regional/Ministry' : 'Grade 12 ESSLCE National'} Examination, covering key curriculum topics across the subject.`,
+        `Respond ONLY with valid JSON matching the schema: {"quiz":[{"question":"...","options":["...","...","...","..."],"correctIndex":0,"explanation":"...","topic":"..."}]}`,
+        `Each item must have exactly 4 distinct options, correctIndex as integer 0..3, a clear 1-2 sentence explanation showing why the correct choice is right, and a short 2-3 word curriculum topic label for weak-area tracking.`,
+        studentPrompt ? `Special focus from student: ${studentPrompt}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    } else if (mode === 'hint') {
+      taskPrompt = [
+        `The student wants help solving a homework problem from ${gradeLevel} ${subject}${chapterTitle ? ` ("${chapterTitle}")` : ''} using step-by-step hints instead of just copying the answer.`,
+        `Structure your response clearly into:`,
+        `1) What the Problem Is Asking (restate simply)`,
+        `2) Hint 1 — Core Concept / Formula to Recall`,
+        `3) Hint 2 — First Step Setup (show how to start WITHOUT finishing the whole calculation)`,
+        `4) Hint 3 — Guided Next Step (show the key reasoning or transformation)`,
+        `5) Quick Self-Check Tip (how the student can verify their own answer once they solve it)`,
+        `Do NOT spoil the full final numerical/letter answer in Hints 1–3; end with a brief "Final Answer Check" line clearly separated at the bottom so the student only reads it after trying.`,
+        studentPrompt ? `Student's homework question / note: ${studentPrompt}` : 'Read the attached homework photo or text and guide the student step by step.',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    } else if (mode === 'flashcards') {
+      taskPrompt = [
+        `Create 8 concise, high-value study flashcards for "${chapterTitle}" (${subject}, ${gradeLevel}).`,
+        `Respond ONLY with valid JSON (no markdown fences, no commentary) matching this exact shape:`,
+        `{"cards":[{"front":"...","back":"...","hint":"..."}]}`,
+        `Each "front" is a clear question/term (max 140 chars), "back" is a crisp memorable answer/definition (max 240 chars), and "hint" is a short 1-line memory cue.`,
+        studentPrompt ? `Special focus from student: ${studentPrompt}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+    } else if (mode === 'lesson_plan') {
+      taskPrompt = [
+        `Create a practical, ready-to-teach ${durationMinutes}-minute Home Tutoring Lesson Plan for a ${gradeLevel} student studying ${subject}: "${chapterTitle}".`,
+        `Structure cleanly with exact minute allocations totaling ${durationMinutes} minutes:`,
+        `1) Learning Objectives (2–3 measurable goals)`,
+        `2) Warm-Up & Prior Knowledge Check`,
+        `3) Core Teaching & Visual/Real-Life Explanation (Ethiopian context examples welcome)`,
+        `4) Guided Practice & Student Check-In Questions`,
+        `5) Quick Exit Quiz (2 questions)`,
+        `6) Homework Checklist for Next Session`,
+        studentPrompt ? `Tutor note / student needs: ${studentPrompt}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
     } else {
       taskPrompt = studentPrompt
         ? `Student question on "${chapterTitle}" (${subject}, ${gradeLevel}): ${studentPrompt}`
@@ -491,33 +706,241 @@ async function createApp() {
       .join('\n\n---\n\n');
 
     try {
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
-
       const inputPayload = attachedMediaBlock
         ? [attachedMediaBlock, { type: 'text' as const, text: combinedTextContext }]
         : combinedTextContext;
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
+      const interaction = await createGeminiInteraction(apiKey, {
         input: inputPayload,
         system_instruction: systemInstruction,
-        generation_config: { thinking_level: 'low' },
-        store: false,
+        ...(mode === 'quiz' || mode === 'exam'
+          ? {
+              response_format: {
+                type: 'text' as const,
+                mime_type: 'application/json' as const,
+                schema: {
+                  type: 'object' as const,
+                  properties: {
+                    quiz: {
+                      type: 'array' as const,
+                      items: {
+                        type: 'object' as const,
+                        properties: {
+                          question: { type: 'string' as const },
+                          options: {
+                            type: 'array' as const,
+                            items: { type: 'string' as const },
+                          },
+                          correctIndex: { type: 'integer' as const },
+                          explanation: { type: 'string' as const },
+                          topic: { type: 'string' as const },
+                        },
+                        required: ['question', 'options', 'correctIndex', 'explanation', 'topic'],
+                      },
+                    },
+                  },
+                  required: ['quiz'],
+                },
+              },
+            }
+          : mode === 'flashcards'
+            ? {
+                response_format: {
+                  type: 'text' as const,
+                  mime_type: 'application/json' as const,
+                  schema: {
+                    type: 'object' as const,
+                    properties: {
+                      cards: {
+                        type: 'array' as const,
+                        items: {
+                          type: 'object' as const,
+                          properties: {
+                            front: { type: 'string' as const },
+                            back: { type: 'string' as const },
+                            hint: { type: 'string' as const },
+                          },
+                          required: ['front', 'back', 'hint'],
+                        },
+                      },
+                    },
+                    required: ['cards'],
+                  },
+                },
+              }
+            : {}),
       });
 
       const output =
         interaction.output_text?.trim() ||
         'Could not generate study content right now. Please try again.';
 
+      if (mode === 'quiz' || mode === 'exam') {
+        let parsedQuiz: Array<{
+          question: string;
+          options: string[];
+          correctIndex: number;
+          explanation: string;
+          topic: string;
+        }> = [];
+        try {
+          const cleaned = output
+            .replace(/^```(?:json)?\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .trim();
+          const startIdx = cleaned.indexOf('{');
+          const endIdx = cleaned.lastIndexOf('}');
+          const jsonText =
+            startIdx !== -1 && endIdx > startIdx ? cleaned.slice(startIdx, endIdx + 1) : cleaned;
+          const parsed = JSON.parse(jsonText) as { quiz?: unknown };
+          if (Array.isArray(parsed.quiz)) {
+            parsedQuiz = parsed.quiz
+              .filter(
+                (q): q is Record<string, unknown> =>
+                  typeof q === 'object' && q !== null && Array.isArray((q as Record<string, unknown>).options)
+              )
+              .map((q) => {
+                const options = (q.options as unknown[])
+                  .map((o) => sanitizeString(o, 220))
+                  .filter((o) => o.length > 0)
+                  .slice(0, 4);
+                const rawIdx = Number(q.correctIndex);
+                const correctIndex =
+                  Number.isInteger(rawIdx) && rawIdx >= 0 && rawIdx < options.length ? rawIdx : 0;
+                return {
+                  question: sanitizeString(q.question, 320),
+                  options,
+                  correctIndex,
+                  explanation: sanitizeString(q.explanation, 320) || 'Review the textbook summary for this concept.',
+                  topic: sanitizeString(q.topic, 60) || chapterTitle.slice(0, 40),
+                };
+              })
+              .filter((q) => q.question.length > 0 && q.options.length >= 2)
+              .slice(0, mode === 'exam' ? 12 : 8);
+          }
+        } catch {
+          parsedQuiz = [];
+        }
+
+        if (parsedQuiz.length === 0) {
+          res.status(502).json({
+            error: 'Could not build an interactive quiz right now. Please try again.',
+          });
+          return;
+        }
+        res.json({ quiz: parsedQuiz, output });
+        return;
+      }
+
+      if (mode === 'flashcards') {
+        let parsedCards: Array<{ front: string; back: string; hint: string }> = [];
+        try {
+          const cleaned = output
+            .replace(/^```(?:json)?\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .trim();
+          const startIdx = cleaned.indexOf('{');
+          const endIdx = cleaned.lastIndexOf('}');
+          const jsonText =
+            startIdx !== -1 && endIdx > startIdx ? cleaned.slice(startIdx, endIdx + 1) : cleaned;
+          const parsed = JSON.parse(jsonText) as { cards?: unknown };
+          if (Array.isArray(parsed.cards)) {
+            parsedCards = parsed.cards
+              .filter((c): c is Record<string, unknown> => typeof c === 'object' && c !== null)
+              .map((c) => ({
+                front: sanitizeString(c.front, 200),
+                back: sanitizeString(c.back, 360),
+                hint: sanitizeString(c.hint, 160),
+              }))
+              .filter((c) => c.front.length > 0 && c.back.length > 0)
+              .slice(0, 12);
+          }
+        } catch {
+          parsedCards = [];
+        }
+
+        if (parsedCards.length === 0) {
+          res.status(502).json({
+            error: 'Could not generate flashcards right now. Please try again.',
+          });
+          return;
+        }
+        res.json({ cards: parsedCards, output });
+        return;
+      }
+
       res.json({ output });
     } catch (err) {
-      console.error('Gemini study bot error:', err);
-      const errMsg = err instanceof Error ? err.message : 'Study AI request failed.';
-      res.status(502).json({ error: errMsg });
+      const status = getHttpStatusFromError(err);
+      if (status === 429) {
+        res.status(429).json({
+          error: 'The AI Study Bot is temporarily busy (rate limit reached). Please wait a few seconds and try again.',
+        });
+      } else if (status === 503) {
+        res.status(503).json({
+          error: 'The AI Study Bot is temporarily experiencing high demand. Please try again in a moment.',
+        });
+      } else {
+        console.error('Gemini study bot error:', err);
+        const errMsg = err instanceof Error ? err.message : 'Study AI request failed.';
+        res.status(502).json({ error: errMsg });
+      }
     }
+  });
+
+  app.post('/api/admin/reset-quota', async (req: Request, res: Response) => {
+    const authHeader =
+      typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+    const idToken = authHeader.startsWith('Bearer ')
+      ? authHeader.slice('Bearer '.length).trim()
+      : '';
+
+    if (!idToken) {
+      res.status(401).json({ error: 'Admin sign-in required.' });
+      return;
+    }
+
+    const adminApp = getFirebaseAdminApp();
+    if (!adminApp) {
+      res.status(503).json({ error: 'Authentication verification is unavailable on server.' });
+      return;
+    }
+
+    try {
+      const decoded = await getAdminAuth(adminApp).verifyIdToken(idToken);
+      const isVerifiedAdmin =
+        decoded?.email === ADMIN_EMAIL && decoded?.email_verified === true;
+      if (!isVerifiedAdmin) {
+        res.status(403).json({ error: 'Only the verified coordinator admin can reset quotas.' });
+        return;
+      }
+    } catch {
+      res.status(401).json({ error: 'Your admin session is invalid or expired.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const targetUid = sanitizeString(body?.targetUid, 128);
+    const kind = sanitizeString(body?.kind, 20);
+
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(targetUid)) {
+      res.status(400).json({ error: 'Valid targetUid is required.' });
+      return;
+    }
+    if (kind !== 'assistant' && kind !== 'studyUpload' && kind !== 'both') {
+      res.status(400).json({ error: 'Quota kind must be assistant, studyUpload, or both.' });
+      return;
+    }
+
+    if (kind === 'assistant' || kind === 'both') {
+      assistantAskedUids.delete(targetUid);
+      assistantInFlightUids.delete(targetUid);
+    }
+    if (kind === 'studyUpload' || kind === 'both') {
+      studyUploadHashesByUid.delete(targetUid);
+    }
+
+    res.json({ ok: true, targetUid, kind });
   });
 
   const httpServer = http.createServer(app);

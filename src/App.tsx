@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, MessageSquare, Phone, Send } from 'lucide-react';
+import { ArrowRight, Bell, MessageSquare, Phone, Send, X } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import {
@@ -24,8 +24,13 @@ import {
   type Language,
   type MatchAgreement,
   type ParentRequest,
+  type PromoCode,
+  type SavedStudyItem,
+  type SessionLog,
+  type StudyGoal,
   type StudyMaterial,
   type TutorProfile,
+  type TutorReview,
 } from './types';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HeaderNav, type ActiveSection } from './components/HeaderNav';
@@ -65,12 +70,23 @@ function BirhanTutorsApp() {
   const [adminParents, setAdminParents] = useState<ParentRequest[]>([]);
   const [adminTutors, setAdminTutors] = useState<TutorProfile[]>([]);
   const [adminMatches, setAdminMatches] = useState<MatchAgreement[]>([]);
+  const [adminSessionLogs, setAdminSessionLogs] = useState<SessionLog[]>([]);
+
+  const [publicReviews, setPublicReviews] = useState<TutorReview[]>([]);
+  const [mySessionLogs, setMySessionLogs] = useState<SessionLog[]>([]);
+  const [savedStudyItems, setSavedStudyItems] = useState<SavedStudyItem[]>([]);
+  const [studyGoal, setStudyGoal] = useState<StudyGoal | null>(null);
+  const [activePromoCodes, setActivePromoCodes] = useState<PromoCode[]>([]);
+  const [adminPromoCodes, setAdminPromoCodes] = useState<PromoCode[]>([]);
+  const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
+  const [dismissedAlerts, setDismissedAlerts] = useState(false);
 
   const [loadingDirectory, setLoadingDirectory] = useState(true);
   const [studyMaterials, setStudyMaterials] = useState<StudyMaterial[]>([]);
   const [loadingMaterials, setLoadingMaterials] = useState(true);
   const [proposeTutor, setProposeTutor] = useState<TutorProfile | null>(null);
   const [proposeParent, setProposeParent] = useState<ParentRequest | null>(null);
+  const [proposeIsTrial, setProposeIsTrial] = useState(false);
   const [chatTarget, setChatTarget] = useState<ChatTarget | null>(null);
 
   const t = TRANSLATIONS[lang];
@@ -123,9 +139,10 @@ function BirhanTutorsApp() {
         limit(50)
       );
 
-      const [tutorsSnap, parentsSnap] = await Promise.all([
+      const [tutorsSnap, parentsSnap, reviewsSnap] = await Promise.all([
         getDocs(tutorsQ),
         getDocs(parentsQ),
+        getDocs(query(collection(db, 'tutorReviews'), limit(100))),
       ]);
 
       setPublicTutors(
@@ -138,6 +155,12 @@ function BirhanTutorsApp() {
         parentsSnap.docs.map((d) => ({
           id: d.id,
           ...(d.data() as Omit<ParentRequest, 'id'>),
+        }))
+      );
+      setPublicReviews(
+        reviewsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<TutorReview, 'id'>),
         }))
       );
     } catch (err) {
@@ -176,42 +199,87 @@ function BirhanTutorsApp() {
       setMyParentRequests([]);
       setMyTutorProfiles([]);
       setMyMatches([]);
+      setMySessionLogs([]);
+      setSavedStudyItems([]);
+      setStudyGoal(null);
+      setActivePromoCodes([]);
+      setUnreadMessagesCount(0);
       return;
     }
 
     try {
       const uid = user.uid;
-      const [myParentsSnap, myTutorsSnap, matchParentSnap, matchTutorSnap] =
-        await Promise.all([
-          getDocs(
-            query(
-              collection(db, 'parents'),
-              where('ownerId', '==', uid),
-              limit(25)
-            )
-          ),
-          getDocs(
-            query(
-              collection(db, 'tutors'),
-              where('ownerId', '==', uid),
-              limit(25)
-            )
-          ),
-          getDocs(
-            query(
-              collection(db, 'matchAgreements'),
-              where('parentOwnerId', '==', uid),
-              limit(30)
-            )
-          ),
-          getDocs(
-            query(
-              collection(db, 'matchAgreements'),
-              where('tutorOwnerId', '==', uid),
-              limit(30)
-            )
-          ),
-        ]);
+      const [
+        myParentsSnap,
+        myTutorsSnap,
+        matchParentSnap,
+        matchTutorSnap,
+        logsParentSnap,
+        logsTutorSnap,
+        savedSnap,
+        goalSnap,
+        promoSnap,
+        threadSnap,
+      ] = await Promise.all([
+        getDocs(
+          query(
+            collection(db, 'parents'),
+            where('ownerId', '==', uid),
+            limit(25)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'tutors'),
+            where('ownerId', '==', uid),
+            limit(25)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'matchAgreements'),
+            where('parentOwnerId', '==', uid),
+            limit(30)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'matchAgreements'),
+            where('tutorOwnerId', '==', uid),
+            limit(30)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'sessionLogs'),
+            where('parentOwnerId', '==', uid),
+            limit(60)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'sessionLogs'),
+            where('tutorOwnerId', '==', uid),
+            limit(60)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'savedStudyItems'),
+            where('ownerId', '==', uid),
+            limit(40)
+          )
+        ),
+        getDoc(doc(db, 'studyGoals', uid)).catch(() => null),
+        getDocs(
+          query(
+            collection(db, 'promoCodes'),
+            where('active', '==', true),
+            limit(50)
+          )
+        ).catch(() => null),
+        getDoc(doc(db, 'supportThreads', uid)).catch(() => null),
+      ]);
 
       setMyParentRequests(
         myParentsSnap.docs.map((d) => ({
@@ -234,24 +302,77 @@ function BirhanTutorsApp() {
         });
       });
       setMyMatches(Array.from(mergedMap.values()));
+
+      const mergedLogs = new Map<string, SessionLog>();
+      [...logsParentSnap.docs, ...logsTutorSnap.docs].forEach((d) => {
+        mergedLogs.set(d.id, {
+          id: d.id,
+          ...(d.data() as Omit<SessionLog, 'id'>),
+        });
+      });
+      setMySessionLogs(Array.from(mergedLogs.values()));
+
+      setSavedStudyItems(
+        savedSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<SavedStudyItem, 'id'>),
+        }))
+      );
+
+      if (goalSnap && goalSnap.exists()) {
+        setStudyGoal({
+          id: goalSnap.id,
+          ...(goalSnap.data() as Omit<StudyGoal, 'id'>),
+        });
+      } else {
+        setStudyGoal(null);
+      }
+
+      if (promoSnap) {
+        setActivePromoCodes(
+          promoSnap.docs.map((d) => ({
+            ...(d.data() as PromoCode),
+          }))
+        );
+      }
+
+      if (!isAdmin && threadSnap && threadSnap.exists()) {
+        const lastRole = threadSnap.data()?.lastSenderRole;
+        const lastSeenKey = `birhan_last_msg_seen_${uid}`;
+        const updatedMs = threadSnap.data()?.updatedAt?.toMillis?.() || 0;
+        const seenMs = Number(localStorage.getItem(lastSeenKey) || '0');
+        setUnreadMessagesCount(lastRole === 'admin' && updatedMs > seenMs ? 1 : 0);
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'user_records');
     }
-  }, [authReady, user]);
+  }, [authReady, user, isAdmin]);
 
   const fetchAdminRecords = useCallback(async () => {
     if (!authReady || !isAdmin) {
       setAdminParents([]);
       setAdminTutors([]);
       setAdminMatches([]);
+      setAdminSessionLogs([]);
+      setAdminPromoCodes([]);
       return;
     }
 
     try {
-      const [allParentsSnap, allTutorsSnap, allMatchesSnap] = await Promise.all([
+      const [
+        allParentsSnap,
+        allTutorsSnap,
+        allMatchesSnap,
+        allLogsSnap,
+        allPromosSnap,
+        threadsSnap,
+      ] = await Promise.all([
         getDocs(query(collection(db, 'parents'), limit(100))),
         getDocs(query(collection(db, 'tutors'), limit(100))),
         getDocs(query(collection(db, 'matchAgreements'), limit(100))),
+        getDocs(query(collection(db, 'sessionLogs'), limit(100))),
+        getDocs(query(collection(db, 'promoCodes'), limit(100))).catch(() => null),
+        getDocs(query(collection(db, 'supportThreads'), limit(100))),
       ]);
 
       setAdminParents(
@@ -272,6 +393,24 @@ function BirhanTutorsApp() {
           ...(d.data() as Omit<MatchAgreement, 'id'>),
         }))
       );
+      setAdminSessionLogs(
+        allLogsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<SessionLog, 'id'>),
+        }))
+      );
+      if (allPromosSnap) {
+        setAdminPromoCodes(
+          allPromosSnap.docs.map((d) => ({
+            ...(d.data() as PromoCode),
+          }))
+        );
+      }
+
+      const unreadForAdmin = threadsSnap.docs.filter(
+        (d) => d.data()?.lastSenderRole !== 'admin'
+      ).length;
+      setUnreadMessagesCount(unreadForAdmin);
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'admin_records');
     }
@@ -342,19 +481,89 @@ function BirhanTutorsApp() {
     navigateToSection('messages');
   };
 
+  const pendingAdminCount = isAdmin
+    ? adminParents.filter((p) => p.status === 'pending_review').length +
+      adminTutors.filter((tut) => tut.status === 'pending_review').length +
+      adminMatches.filter((m) => m.status === 'pending_admin_approval').length
+    : 0;
+  const approvedMatchCount = myMatches.filter((m) => m.status === 'approved').length;
+
+  const markMessagesSeen = () => {
+    if (user && !isAdmin) {
+      localStorage.setItem(`birhan_last_msg_seen_${user.uid}`, String(Date.now()));
+      setUnreadMessagesCount(0);
+    }
+  };
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
       <OfflineIndicator t={t} />
       <HeaderNav
         t={t}
         activeSection={activeSection}
-        onNavigate={(section) => navigateToSection(section, section === 'directory')}
+        onNavigate={(section) => {
+          if (section === 'messages') markMessagesSeen();
+          navigateToSection(section, section === 'directory');
+        }}
         onGoHome={goHomeTop}
         user={user}
         isAdmin={isAdmin}
+        unreadMessagesCount={unreadMessagesCount}
+        pendingAdminCount={pendingAdminCount}
+        approvedMatchCount={approvedMatchCount}
         onSignIn={handleSignIn}
         onSignOut={handleSignOut}
       />
+
+      {user &&
+        !dismissedAlerts &&
+        (unreadMessagesCount > 0 || pendingAdminCount > 0 || approvedMatchCount > 0) && (
+          <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-2 text-xs text-emerald-950 no-print">
+            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <Bell className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                {unreadMessagesCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      markMessagesSeen();
+                      navigateToSection('messages');
+                    }}
+                    className="font-semibold underline hover:text-[#0F766E]"
+                  >
+                    {unreadMessagesCount} {t.unreadMessagesAlert}
+                  </button>
+                )}
+                {isAdmin && pendingAdminCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => navigateToSection('admin')}
+                    className="font-semibold underline hover:text-[#0F766E]"
+                  >
+                    {pendingAdminCount} {t.pendingAdminAlert}
+                  </button>
+                )}
+                {!isAdmin && approvedMatchCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => navigateToSection('agreements')}
+                    className="font-semibold underline hover:text-[#0F766E]"
+                  >
+                    {t.approvedMatchAlert}
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setDismissedAlerts(true)}
+                className="p-0.5 text-emerald-700 hover:text-emerald-950"
+                aria-label="Dismiss alert"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
       <main className="flex-1">
         {activeSection === 'directory' && (
@@ -383,9 +592,20 @@ function BirhanTutorsApp() {
               onChangeTab={setDirectoryTab}
               tutors={publicTutors}
               parentRequests={publicParents}
+              reviews={publicReviews}
               loading={loadingDirectory}
-              onProposeWithTutor={(tutor) => setProposeTutor(tutor)}
-              onProposeWithParent={(req) => setProposeParent(req)}
+              onProposeWithTutor={(tutor) => {
+                setProposeIsTrial(false);
+                setProposeTutor(tutor);
+              }}
+              onRequestTrialWithTutor={(tutor) => {
+                setProposeIsTrial(true);
+                setProposeTutor(tutor);
+              }}
+              onProposeWithParent={(req) => {
+                setProposeIsTrial(false);
+                setProposeParent(req);
+              }}
             />
 
             <TuitionPlannerSection
@@ -482,8 +702,12 @@ function BirhanTutorsApp() {
               isAdmin={isAdmin}
               materials={studyMaterials}
               loadingMaterials={loadingMaterials}
+              savedItems={savedStudyItems}
+              studyGoal={studyGoal}
               onSignIn={handleSignIn}
               onRefreshMaterials={fetchStudyMaterials}
+              onRefreshSavedItems={fetchUserRecords}
+              onRefreshStudyGoal={fetchUserRecords}
               onBack={goHomeTop}
             />
           </div>
@@ -526,6 +750,10 @@ function BirhanTutorsApp() {
               myParentRequests={myParentRequests}
               myTutorProfiles={myTutorProfiles}
               myMatches={myMatches}
+              sessionLogs={mySessionLogs}
+              reviews={publicReviews}
+              savedStudyItems={savedStudyItems}
+              isAdmin={isAdmin}
               onSignIn={handleSignIn}
               onRefresh={refreshAll}
               onOpenChat={openChat}
@@ -562,6 +790,10 @@ function BirhanTutorsApp() {
               allParents={adminParents}
               allTutors={adminTutors}
               allMatches={adminMatches}
+              allSessionLogs={adminSessionLogs}
+              promoCodes={adminPromoCodes}
+              savedStudyItems={savedStudyItems}
+              unreadSupportCount={unreadMessagesCount}
               onSignIn={handleSignIn}
               onRefresh={refreshAll}
               onOpenChat={openChat}
@@ -613,13 +845,16 @@ function BirhanTutorsApp() {
         isAdmin={isAdmin}
         targetTutor={proposeTutor}
         targetParent={proposeParent}
+        initialIsTrial={proposeIsTrial}
         myParentRequests={myParentRequests}
         myTutorProfiles={myTutorProfiles}
         allLiveParents={adminParents}
         allLiveTutors={adminTutors}
+        promoCodes={isAdmin ? adminPromoCodes : activePromoCodes}
         onClose={() => {
           setProposeTutor(null);
           setProposeParent(null);
+          setProposeIsTrial(false);
         }}
         onSignIn={handleSignIn}
         onSuccess={refreshAll}
@@ -630,7 +865,9 @@ function BirhanTutorsApp() {
       <AssistantChatbot
         t={t}
         lang={lang}
+        user={user}
         isAdmin={isAdmin}
+        onSignIn={handleSignIn}
         tutors={
           isAdmin && adminTutors.length > 0
             ? adminTutors

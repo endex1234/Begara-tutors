@@ -2,14 +2,21 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  Award,
+  Bookmark,
+  BookMarked,
   BookOpen,
+  CalendarRange,
   Check,
   CheckCircle2,
   CheckSquare,
   Copy,
   Download,
   FileText,
+  GraduationCap,
   HelpCircle,
+  Layers,
+  Lightbulb,
   Loader2,
   Lock,
   LogIn,
@@ -18,6 +25,8 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
@@ -34,11 +43,23 @@ import { formatGradeLabel, LANGUAGE_LABELS, type TranslationDict } from '../i18n
 import {
   GRADE_LEVELS,
   SUBJECT_OPTIONS,
+  type FlashcardItem,
   type GradeLevel,
   type Language,
+  type QuizQuestion,
+  type SavedStudyItem,
+  type StudyGoal,
   type StudyMaterial,
   type StudyMode,
 } from '../types';
+import { FlashcardsPanel } from './FlashcardsPanel';
+import { GlossaryCheatSheet } from './GlossaryCheatSheet';
+import { InteractiveQuizPanel } from './InteractiveQuizPanel';
+import { NationalExamHub } from './NationalExamHub';
+import { StudyGoalsBar } from './StudyGoalsBar';
+import { StudyTimerWidget } from './StudyTimerWidget';
+import { SubjectMasteryHeatmap } from './SubjectMasteryHeatmap';
+import { isSpeechSupported, speakText, stopSpeaking } from '../utils/speech';
 import {
   cleanupStudyFileChunks,
   commitStudyFileChunks,
@@ -57,8 +78,12 @@ interface LearnOnlineSectionProps {
   isAdmin: boolean;
   materials: StudyMaterial[];
   loadingMaterials: boolean;
+  savedItems?: SavedStudyItem[];
+  studyGoal?: StudyGoal | null;
   onSignIn: () => void;
   onRefreshMaterials: () => void;
+  onRefreshSavedItems?: () => void;
+  onRefreshStudyGoal?: () => void;
   onBack?: () => void;
 }
 
@@ -74,10 +99,23 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
   isAdmin,
   materials,
   loadingMaterials,
+  savedItems = [],
+  studyGoal = null,
   onSignIn,
   onRefreshMaterials,
+  onRefreshSavedItems,
+  onRefreshStudyGoal,
   onBack,
 }) => {
+  const [sectionView, setSectionView] = useState<'library' | 'exam' | 'glossary'>('library');
+  const [isSpeaking, setIsSpeaking] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+    };
+  }, []);
+
   // Library filters
   const [filterGrade, setFilterGrade] = useState<string>('ALL');
   const [filterSubject, setFilterSubject] = useState<string>('ALL');
@@ -116,6 +154,11 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
   const [studyLoading, setStudyLoading] = useState(false);
   const [studyError, setStudyError] = useState<string | null>(null);
   const [resultsByMode, setResultsByMode] = useState<Partial<Record<StudyMode, string>>>({});
+  const [quizQuestions, setQuizQuestions] = useState<QuizQuestion[]>([]);
+  const [flashcards, setFlashcards] = useState<FlashcardItem[]>([]);
+  const [lessonMinutes, setLessonMinutes] = useState<60 | 90 | 120>(90);
+  const [savingItem, setSavingItem] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [copiedMode, setCopiedMode] = useState<StudyMode | null>(null);
 
   const filteredMaterials = useMemo(() => {
@@ -342,13 +385,104 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
   const handleSelectMaterialForStudy = (item: StudyMaterial) => {
     setSelectedMaterial(item);
     setResultsByMode({});
+    setQuizQuestions([]);
+    setFlashcards([]);
+    setSavedNotice(null);
     setStudyError(null);
     setStudyMode('notes');
   };
 
+  const upsertStudyGoalActivity = async (activity: 'quiz' | 'exam' | 'hint') => {
+    if (!user) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const ref = doc(db, 'studyGoals', user.uid);
+    try {
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        await setDoc(ref, {
+          ownerId: user.uid,
+          weeklyQuizTarget: 5,
+          currentStreak: 1,
+          longestStreak: 1,
+          lastStudyDate: today,
+          totalQuizzesCompleted: activity === 'quiz' ? 1 : 0,
+          totalExamsCompleted: activity === 'exam' ? 1 : 0,
+          totalHintsUsed: activity === 'hint' ? 1 : 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        const data = snap.data() as Partial<StudyGoal>;
+        const prevDate = data.lastStudyDate || '';
+        const prevStreak = Number(data.currentStreak) || 0;
+        const nextStreak =
+          prevDate === today
+            ? Math.max(1, prevStreak)
+            : prevDate === yesterday
+              ? prevStreak + 1
+              : 1;
+        const nextLongest = Math.max(Number(data.longestStreak) || 0, nextStreak);
+        await updateDoc(ref, {
+          weeklyQuizTarget: Math.max(1, Math.min(50, Math.round(Number(data.weeklyQuizTarget) || 5))),
+          currentStreak: Math.min(3650, Math.round(nextStreak)),
+          longestStreak: Math.min(3650, Math.round(nextLongest)),
+          lastStudyDate: today,
+          totalQuizzesCompleted: Math.min(
+            10000,
+            Math.round((Number(data.totalQuizzesCompleted) || 0) + (activity === 'quiz' ? 1 : 0))
+          ),
+          totalExamsCompleted: Math.min(
+            10000,
+            Math.round((Number(data.totalExamsCompleted) || 0) + (activity === 'exam' ? 1 : 0))
+          ),
+          totalHintsUsed: Math.min(
+            10000,
+            Math.round((Number(data.totalHintsUsed) || 0) + (activity === 'hint' ? 1 : 0))
+          ),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      onRefreshStudyGoal?.();
+    } catch {
+      // Non-blocking streak update
+    }
+  };
+
+  const handleUpdateQuizTarget = async (newTarget: number) => {
+    if (!user) return;
+    const clamped = Math.max(1, Math.min(50, Math.round(newTarget)));
+    const ref = doc(db, 'studyGoals', user.uid);
+    try {
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        await setDoc(ref, {
+          ownerId: user.uid,
+          weeklyQuizTarget: clamped,
+          currentStreak: 0,
+          longestStreak: 0,
+          lastStudyDate: '',
+          totalQuizzesCompleted: 0,
+          totalExamsCompleted: 0,
+          totalHintsUsed: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(ref, {
+          weeklyQuizTarget: clamped,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      onRefreshStudyGoal?.();
+    } catch {
+      // Ignore transient errors
+    }
+  };
+
   const runStudyBot = async (targetMode: StudyMode, overridePrompt?: string) => {
     const promptToSend = (overridePrompt ?? studentPrompt).trim();
-    if (targetMode === 'qa' && !promptToSend) {
+    if ((targetMode === 'qa' || targetMode === 'hint') && !promptToSend && !localStudyFile && !customNotes.trim() && !selectedMaterial) {
       setStudyError(t.learnPromptRequired);
       return;
     }
@@ -418,6 +552,7 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
           chapterTitle: activeTitle,
           chapterNotes: activeNotes,
           prompt: promptToSend,
+          durationMinutes: targetMode === 'lesson_plan' ? lessonMinutes : undefined,
           contextQuestions:
             targetMode === 'answers' ? resultsByMode.questions || '' : '',
           lang,
@@ -426,21 +561,101 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
         }),
       });
 
-      const payload = (await response.json()) as { output?: string; error?: string };
-      if (!response.ok || !payload.output) {
+      const payload = (await response.json()) as {
+        output?: string;
+        quiz?: QuizQuestion[];
+        cards?: FlashcardItem[];
+        error?: string;
+      };
+      if (!response.ok) {
         throw new Error(payload.error || 'Unable to generate study response.');
       }
 
-      setResultsByMode((prev) => ({
-        ...prev,
-        [targetMode]: payload.output,
-      }));
+      if (targetMode === 'quiz') {
+        if (!Array.isArray(payload.quiz) || payload.quiz.length === 0) {
+          throw new Error('Could not generate interactive quiz questions. Please try again.');
+        }
+        setQuizQuestions(payload.quiz);
+        setSavedNotice(null);
+      } else if (targetMode === 'flashcards') {
+        if (!Array.isArray(payload.cards) || payload.cards.length === 0) {
+          throw new Error('Could not generate flashcards right now. Please try again.');
+        }
+        setFlashcards(payload.cards);
+        setSavedNotice(null);
+      } else {
+        if (!payload.output) {
+          throw new Error('Unable to generate study response.');
+        }
+        setResultsByMode((prev) => ({
+          ...prev,
+          [targetMode]: payload.output,
+        }));
+        if (targetMode === 'hint' && user) {
+          upsertStudyGoalActivity('hint');
+        }
+      }
     } catch (err) {
       setStudyError(
         err instanceof Error ? err.message : 'Unable to reach the Study AI bot.'
       );
     } finally {
       setStudyLoading(false);
+    }
+  };
+
+  const handleSaveStudyItem = async (
+    kind: 'bookmark' | 'quiz' | 'exam' | 'hint',
+    content: string,
+    score = 0,
+    totalQuestions = 0,
+    overrideMeta?: { gradeLevel: GradeLevel; subject: string; title: string }
+  ) => {
+    if (!user) {
+      setStudyError(t.learnSignInToSave);
+      return;
+    }
+    const activeGrade = overrideMeta?.gradeLevel || (selectedMaterial ? selectedMaterial.gradeLevel : customGrade);
+    const activeSubject = overrideMeta?.subject || (selectedMaterial ? selectedMaterial.subject : customSubject);
+    const activeTitle =
+      overrideMeta?.title ||
+      (selectedMaterial
+        ? `${selectedMaterial.chapterLabel}: ${selectedMaterial.title}`
+        : customTopic.trim() || `${activeSubject} (${activeGrade})`);
+
+    setSavingItem(true);
+    setStudyError(null);
+    const itemId = generateSafeId('save');
+    try {
+      await setDoc(doc(db, 'savedStudyItems', itemId), {
+        ownerId: user.uid,
+        kind,
+        title: activeTitle.slice(0, 160),
+        gradeLevel: activeGrade,
+        subject: activeSubject.slice(0, 80),
+        content: content.slice(0, 6000),
+        score: Math.max(0, Math.min(50, Math.round(score))),
+        totalQuestions: Math.max(0, Math.min(50, Math.round(totalQuestions))),
+        createdAt: serverTimestamp(),
+      });
+      setSavedNotice(kind);
+      if (kind === 'quiz' || kind === 'exam') {
+        await upsertStudyGoalActivity(kind);
+      }
+      onRefreshSavedItems?.();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `savedStudyItems/${itemId}`);
+    } finally {
+      setSavingItem(false);
+    }
+  };
+
+  const handleDeleteSavedItem = async (itemId: string) => {
+    try {
+      await deleteDoc(doc(db, 'savedStudyItems', itemId));
+      onRefreshSavedItems?.();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `savedStudyItems/${itemId}`);
     }
   };
 
@@ -458,10 +673,24 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
 
   const modeTabs: Array<{ id: StudyMode; label: string; icon: React.ReactNode }> = [
     { id: 'notes', label: t.learnTabNotes, icon: <BookOpen className="w-3.5 h-3.5" /> },
+    { id: 'flashcards', label: t.flashcardsTab, icon: <Layers className="w-3.5 h-3.5" /> },
+    { id: 'quiz', label: t.learnTabQuiz, icon: <Award className="w-3.5 h-3.5" /> },
     { id: 'questions', label: t.learnTabQuestions, icon: <HelpCircle className="w-3.5 h-3.5" /> },
     { id: 'answers', label: t.learnTabAnswers, icon: <CheckSquare className="w-3.5 h-3.5" /> },
+    { id: 'hint', label: t.homeworkHintTab, icon: <Lightbulb className="w-3.5 h-3.5" /> },
+    { id: 'lesson_plan', label: t.lessonPlanTab, icon: <CalendarRange className="w-3.5 h-3.5" /> },
     { id: 'qa', label: t.learnTabQa, icon: <Sparkles className="w-3.5 h-3.5" /> },
   ];
+
+  const handleToggleSpeech = (text: string) => {
+    if (isSpeaking) {
+      stopSpeaking();
+      setIsSpeaking(false);
+      return;
+    }
+    const started = speakText(text, lang, () => setIsSpeaking(false));
+    setIsSpeaking(started);
+  };
 
   const activeOutput = resultsByMode[studyMode];
 
@@ -491,18 +720,90 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
             </p>
           </div>
 
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setShowUploadForm((prev) => !prev)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors self-start shrink-0"
-            >
-              {showUploadForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-              <span>{showUploadForm ? t.chatCancelBtn : t.learnUploadBtn}</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5 self-start shrink-0">
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-xl border border-slate-200/90">
+              <button
+                type="button"
+                onClick={() => setSectionView('library')}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
+                  sectionView === 'library'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Textbook &amp; AI</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSectionView('exam')}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
+                  sectionView === 'exam'
+                    ? 'bg-white text-[#0F766E] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <GraduationCap className="w-3.5 h-3.5" />
+                <span>{t.examHubTab}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSectionView('glossary')}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
+                  sectionView === 'glossary'
+                    ? 'bg-white text-[#0F766E] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <BookMarked className="w-3.5 h-3.5" />
+                <span>{t.glossaryHubTab}</span>
+              </button>
+            </div>
+
+            {isAdmin && sectionView === 'library' && (
+              <button
+                type="button"
+                onClick={() => setShowUploadForm((prev) => !prev)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors shrink-0"
+              >
+                {showUploadForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                <span>{showUploadForm ? t.chatCancelBtn : t.learnUploadBtn}</span>
+              </button>
+            )}
+          </div>
         </div>
 
+        <div className="mb-6 space-y-4">
+          <StudyGoalsBar
+            t={t}
+            goal={studyGoal}
+            savedItems={savedItems}
+            isSignedIn={Boolean(user)}
+            onUpdateTarget={handleUpdateQuizTarget}
+          />
+          <SubjectMasteryHeatmap t={t} savedItems={savedItems} />
+          <StudyTimerWidget t={t} />
+        </div>
+
+        {sectionView === 'glossary' ? (
+          <GlossaryCheatSheet t={t} lang={lang} />
+        ) : sectionView === 'exam' ? (
+          <NationalExamHub
+            t={t}
+            lang={lang}
+            isSignedIn={Boolean(user)}
+            onSaveExamResult={async ({ gradeLevel, subject, title, score, totalQuestions, weakTopics }) => {
+              const summary = `National Exam Mock (${score}/${totalQuestions}). Weak topics: ${
+                weakTopics.length > 0 ? weakTopics.join(', ') : 'None — Great job!'
+              }`;
+              await handleSaveStudyItem('exam', summary, score, totalQuestions, {
+                gradeLevel,
+                subject,
+                title,
+              });
+            }}
+          />
+        ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left Column: Ethiopian Textbook Library */}
           <div className="lg:col-span-5 space-y-4">
@@ -1010,18 +1311,38 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
                     key={tab.id}
                     type="button"
                     onClick={() => setStudyMode(tab.id)}
-                    className={`inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold rounded-xl border transition-colors ${
+                    className={`inline-flex items-center justify-center gap-1.5 px-2.5 py-2.5 text-xs font-semibold rounded-xl border transition-colors ${
                       active
                         ? 'bg-[#0F766E] text-white border-[#0F766E]'
                         : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
                     {tab.icon}
-                    <span>{tab.label}</span>
+                    <span className="truncate">{tab.label}</span>
                   </button>
                 );
               })}
             </div>
+
+            {studyMode === 'lesson_plan' && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold text-slate-600">Lesson Duration:</span>
+                {([60, 90, 120] as const).map((mins) => (
+                  <button
+                    key={mins}
+                    type="button"
+                    onClick={() => setLessonMinutes(mins)}
+                    className={`px-3 py-1 rounded-lg font-mono-nums font-semibold border transition-colors ${
+                      lessonMinutes === mins
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    {mins} min
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* Prompt + Generate Row */}
             <div className="flex flex-col sm:flex-row gap-2.5">
@@ -1061,11 +1382,19 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
                     ? t.learnGenerating
                     : studyMode === 'notes'
                       ? t.learnGenerateNotesBtn
-                      : studyMode === 'questions'
-                        ? t.learnGenerateQuestionsBtn
-                        : studyMode === 'answers'
-                          ? t.learnGenerateAnswersBtn
-                          : t.learnAskBtn}
+                      : studyMode === 'flashcards'
+                        ? t.flashcardsBtn
+                        : studyMode === 'quiz'
+                          ? t.learnGenerateQuizBtn
+                          : studyMode === 'questions'
+                            ? t.learnGenerateQuestionsBtn
+                            : studyMode === 'answers'
+                              ? t.learnGenerateAnswersBtn
+                              : studyMode === 'hint'
+                                ? t.homeworkHintBtn
+                                : studyMode === 'lesson_plan'
+                                  ? t.lessonPlanBtn
+                                  : t.learnAskBtn}
                 </span>
               </button>
             </div>
@@ -1084,24 +1413,95 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
                   <Loader2 className="w-6 h-6 text-[#0F766E] animate-spin" />
                   <p className="text-xs font-medium text-slate-600">{t.learnGenerating}</p>
                 </div>
+              ) : studyMode === 'flashcards' && flashcards.length > 0 ? (
+                <FlashcardsPanel
+                  cards={flashcards}
+                  title={
+                    selectedMaterial
+                      ? selectedMaterial.title
+                      : customTopic.trim() || customSubject
+                  }
+                  lang={lang}
+                  canSave={Boolean(user)}
+                  saving={savingItem}
+                  saved={savedNotice === 'bookmark'}
+                  onSaveDeck={(summaryText) =>
+                    handleSaveStudyItem('bookmark', summaryText)
+                  }
+                />
+              ) : studyMode === 'quiz' && quizQuestions.length > 0 ? (
+                <InteractiveQuizPanel
+                  questions={quizQuestions}
+                  title={
+                    selectedMaterial
+                      ? selectedMaterial.title
+                      : customTopic.trim() || customSubject
+                  }
+                  canSave={Boolean(user)}
+                  saving={savingItem}
+                  saved={savedNotice === 'quiz'}
+                  onSaveResult={(score, total, _weak, summary) =>
+                    handleSaveStudyItem('quiz', summary, score, total)
+                  }
+                />
               ) : activeOutput ? (
                 <>
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 pb-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-2.5">
                     <span className="text-xs font-bold text-[#0F766E] uppercase tracking-wider">
                       {modeTabs.find((m) => m.id === studyMode)?.label}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyOutput(studyMode)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors"
-                    >
-                      {copiedMode === studyMode ? (
-                        <Check className="w-3.5 h-3.5 text-[#0F766E]" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" />
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isSpeechSupported() && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSpeech(activeOutput)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-lg border transition-colors ${
+                            isSpeaking
+                              ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                              : 'text-slate-600 bg-white border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {isSpeaking ? (
+                            <VolumeX className="w-3.5 h-3.5" />
+                          ) : (
+                            <Volume2 className="w-3.5 h-3.5" />
+                          )}
+                          <span>{isSpeaking ? t.stopReadingBtn : t.readAloudBtn}</span>
+                        </button>
                       )}
-                      <span>{copiedMode === studyMode ? 'Copied' : 'Copy'}</span>
-                    </button>
+                      {user && (
+                        <button
+                          type="button"
+                          disabled={savingItem}
+                          onClick={() =>
+                            handleSaveStudyItem(
+                              studyMode === 'hint' ? 'hint' : 'bookmark',
+                              activeOutput
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 disabled:opacity-50 transition-colors"
+                        >
+                          <Bookmark className="w-3 h-3" />
+                          <span>
+                            {savedNotice === (studyMode === 'hint' ? 'hint' : 'bookmark')
+                              ? t.learnSavedBadge
+                              : t.learnSaveBookmarkBtn}
+                          </span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleCopyOutput(studyMode)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors"
+                      >
+                        {copiedMode === studyMode ? (
+                          <Check className="w-3.5 h-3.5 text-[#0F766E]" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        <span>{copiedMode === studyMode ? 'Copied' : 'Copy'}</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="text-sm text-slate-800 whitespace-pre-wrap leading-relaxed">
@@ -1129,8 +1529,70 @@ export const LearnOnlineSection: React.FC<LearnOnlineSectionProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Saved Notes & Quiz History */}
+            <div className="pt-4 border-t border-slate-100 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="font-display text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <Bookmark className="w-4 h-4 text-[#0F766E]" />
+                  <span>{t.learnSavedHistoryTitle}</span>
+                  <span className="font-mono-nums text-xs text-slate-500 font-medium">
+                    ({savedItems.length})
+                  </span>
+                </h4>
+                {!user && (
+                  <button
+                    type="button"
+                    onClick={onSignIn}
+                    className="text-xs font-semibold text-[#0F766E] hover:underline"
+                  >
+                    {t.signIn}
+                  </button>
+                )}
+              </div>
+
+              {!user || savedItems.length === 0 ? (
+                <p className="text-xs text-slate-500">{t.learnNoSavedHistory}</p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {savedItems.slice(0, 6).map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-3 rounded-xl bg-[#F8FAFC] border border-slate-200/80 space-y-1.5 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-bold uppercase text-[#0F766E]">
+                            {item.kind === 'exam'
+                              ? `Exam · ${item.score}/${item.totalQuestions}`
+                              : item.kind === 'quiz'
+                                ? `Quiz · ${item.score}/${item.totalQuestions}`
+                                : item.kind === 'hint'
+                                  ? 'Homework Hint'
+                                  : 'Saved Note'}
+                          </span>
+                          <p className="font-semibold text-slate-900 truncate">{item.title}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSavedItem(item.id)}
+                          className="p-1 text-slate-400 hover:text-red-600 rounded"
+                          title="Delete saved item"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <p className="text-slate-600 line-clamp-2 whitespace-pre-wrap">
+                        {item.content}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
+        )}
       </div>
     </section>
   );

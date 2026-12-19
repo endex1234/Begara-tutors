@@ -72,6 +72,10 @@
           "maxLength": 160000,
           "description": "Optional compressed teacher profile portrait data URL displayed on public tutor cards"
         },
+        "weeklyAvailability": {
+          "type": "array",
+          "description": "Optional weekly availability slots (max 21, e.g., Mon_morning)"
+        },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -165,6 +169,15 @@
         "parentOfflineFeePaid": { "type": "boolean" },
         "tutorOfflineFeePaid": { "type": "boolean" },
         "offlineFeeReceiptNote": { "type": "string", "maxLength": 300 },
+        "isTrial": { "type": "boolean" },
+        "trialSlot": { "type": "string", "maxLength": 40 },
+        "paymentMethod": { "type": "string", "enum": ["none", "telebirr", "cbe_birr", "bank_transfer", "cash"] },
+        "paymentReference": { "type": "string", "maxLength": 100 },
+        "paymentAmountEtb": { "type": "number" },
+        "paymentNote": { "type": "string", "maxLength": 240 },
+        "paymentStatus": { "type": "string", "enum": ["none", "submitted", "verified"] },
+        "promoCode": { "type": "string", "maxLength": 40 },
+        "discountEtb": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -318,6 +331,155 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "uploadCount", "createdAt", "updatedAt"]
+    },
+    "AssistantUsage": {
+      "title": "AssistantUsage",
+      "description": "Tracks that a signed-in user has used their 1 allowed question with the Tutors & Parents Info Bot.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "askCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "askCount", "createdAt", "updatedAt"]
+    },
+    "SessionLog": {
+      "title": "SessionLog",
+      "description": "Attendance and student progress log entry recorded by a tutor on an approved match agreement, confirmable by the parent.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tutorOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "tutorDisplayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "date": { "type": "string", "minLength": 8, "maxLength": 12 },
+        "hours": { "type": "number" },
+        "topicNote": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "parentConfirmed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "matchId",
+        "parentOwnerId",
+        "tutorOwnerId",
+        "studentName",
+        "tutorDisplayName",
+        "date",
+        "hours",
+        "topicNote",
+        "parentConfirmed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TutorReview": {
+      "title": "TutorReview",
+      "description": "Verified parent rating and short review for an approved or completed match agreement.",
+      "type": "object",
+      "properties": {
+        "tutorProfileId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentDisplayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "minLength": 4, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "tutorProfileId",
+        "matchId",
+        "parentOwnerId",
+        "parentDisplayName",
+        "rating",
+        "comment",
+        "createdAt"
+      ]
+    },
+    "SavedStudyItem": {
+      "title": "SavedStudyItem",
+      "description": "Per-user saved AI study note bookmark or interactive quiz result in Learn Online.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["bookmark", "quiz", "exam", "hint"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "gradeLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 6000 },
+        "score": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "kind",
+        "title",
+        "gradeLevel",
+        "subject",
+        "content",
+        "score",
+        "totalQuestions",
+        "createdAt"
+      ]
+    },
+    "PromoCode": {
+      "title": "PromoCode",
+      "description": "Admin-managed tutor referral and discount promo codes applied to offline coordinator fees.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "discountType": { "type": "string", "enum": ["percent", "fixed"] },
+        "discountValue": { "type": "number" },
+        "referrerName": { "type": "string", "maxLength": 100 },
+        "maxUses": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code",
+        "discountType",
+        "discountValue",
+        "referrerName",
+        "maxUses",
+        "active",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyGoal": {
+      "title": "StudyGoal",
+      "description": "Per-user Learn Online study streak, weekly quiz target, and completion counters.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "weeklyQuizTarget": { "type": "number" },
+        "currentStreak": { "type": "number" },
+        "longestStreak": { "type": "number" },
+        "lastStudyDate": { "type": "string", "maxLength": 12 },
+        "totalQuizzesCompleted": { "type": "number" },
+        "totalExamsCompleted": { "type": "number" },
+        "totalHintsUsed": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "weeklyQuizTarget",
+        "currentStreak",
+        "longestStreak",
+        "lastStudyDate",
+        "totalQuizzesCompleted",
+        "totalExamsCompleted",
+        "totalHintsUsed",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -364,6 +526,30 @@
     "/studyUploadUsage/{userId}": {
       "schema": { "$ref": "#/entities/StudyUploadUsage" },
       "description": "Per-user AI Study Bot upload quota ledger (maximum 2 uploads per account)."
+    },
+    "/assistantUsage/{userId}": {
+      "schema": { "$ref": "#/entities/AssistantUsage" },
+      "description": "Per-user Info Bot quota ledger (maximum 1 question per account)."
+    },
+    "/sessionLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SessionLog" },
+      "description": "Lesson attendance and student progress logs recorded per approved match."
+    },
+    "/tutorReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/TutorReview" },
+      "description": "Verified parent ratings and reviews for tutors on approved or completed matches."
+    },
+    "/savedStudyItems/{itemId}": {
+      "schema": { "$ref": "#/entities/SavedStudyItem" },
+      "description": "Saved bookmarks, homework hints, quiz results, and mock exam results for Learn Online students."
+    },
+    "/promoCodes/{codeId}": {
+      "schema": { "$ref": "#/entities/PromoCode" },
+      "description": "Admin-managed tutor referral and discount promo codes."
+    },
+    "/studyGoals/{userId}": {
+      "schema": { "$ref": "#/entities/StudyGoal" },
+      "description": "Per-user Learn Online weekly study goals and daily streaks."
     }
   }
 }

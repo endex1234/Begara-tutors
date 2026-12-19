@@ -1,14 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Bot, RotateCcw, Send, Sparkles, X } from 'lucide-react';
+import { AlertCircle, Bot, Loader2, Lock, LogIn, Send, Sparkles, X } from 'lucide-react';
+import type { User } from 'firebase/auth';
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { db } from '../firebase';
 import { type TranslationDict } from '../i18n/translations';
 import { type Language, type ParentRequest, type TutorProfile } from '../types';
 
 interface AssistantChatbotProps {
   t: TranslationDict;
   lang: Language;
+  user: User | null;
   isAdmin: boolean;
   tutors: TutorProfile[];
   parentRequests: ParentRequest[];
+  onSignIn: () => void;
 }
 
 interface AssistantTurn {
@@ -17,19 +22,54 @@ interface AssistantTurn {
   text: string;
 }
 
+const MAX_INFO_BOT_QUESTIONS = 1;
+
 export const AssistantChatbot: React.FC<AssistantChatbotProps> = ({
   t,
   lang,
+  user,
   isAdmin,
   tutors,
   parentRequests,
+  onSignIn,
 }) => {
   const [open, setOpen] = useState(false);
   const [turns, setTurns] = useState<AssistantTurn[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [loadingQuota, setLoadingQuota] = useState(false);
+  const [questionsUsed, setQuestionsUsed] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!user) {
+      setTurns([]);
+      setQuestionsUsed(0);
+      setLoadingQuota(false);
+      setErrorMsg(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingQuota(true);
+    getDoc(doc(db, 'assistantUsage', user.uid))
+      .then((snap) => {
+        if (cancelled) return;
+        const count = snap.exists() ? Number(snap.data()?.askCount) || 0 : 0;
+        setQuestionsUsed(Math.min(MAX_INFO_BOT_QUESTIONS, Math.max(0, count)));
+      })
+      .catch(() => {
+        if (!cancelled) setQuestionsUsed(0);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingQuota(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   useEffect(() => {
     if (open) {
@@ -46,34 +86,55 @@ export const AssistantChatbot: React.FC<AssistantChatbotProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
 
+  const limitReached = Boolean(user) && questionsUsed >= MAX_INFO_BOT_QUESTIONS;
+
   const sendQuestion = async (rawQuestion: string) => {
     const question = rawQuestion.trim();
-    if (!question || loading) return;
+    if (!question || loading || loadingQuota) return;
 
-    const userTurn: AssistantTurn = {
-      id: `u_${Date.now()}`,
-      role: 'user',
-      text: question,
-    };
+    if (!user) {
+      setErrorMsg(t.assistantSignInRequired);
+      return;
+    }
 
-    const nextHistory = [...turns, userTurn];
-    setTurns(nextHistory);
-    setInput('');
+    if (questionsUsed >= MAX_INFO_BOT_QUESTIONS) {
+      setErrorMsg(t.assistantLimitReached);
+      return;
+    }
+
     setErrorMsg(null);
     setLoading(true);
 
     try {
+      const usageRef = doc(db, 'assistantUsage', user.uid);
+      const latestSnap = await getDoc(usageRef);
+      const currentCount = latestSnap.exists() ? Number(latestSnap.data()?.askCount) || 0 : 0;
+
+      if (currentCount >= MAX_INFO_BOT_QUESTIONS) {
+        setQuestionsUsed(MAX_INFO_BOT_QUESTIONS);
+        setErrorMsg(t.assistantLimitReached);
+        return;
+      }
+
+      const idToken = await user.getIdToken();
+      const userTurn: AssistantTurn = {
+        id: `u_${Date.now()}`,
+        role: 'user',
+        text: question,
+      };
+      setTurns([userTurn]);
+      setInput('');
+
       const response = await fetch('/api/assistant/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           message: question,
           lang,
           isAdmin,
-          history: turns.slice(-8).map((turn) => ({
-            role: turn.role,
-            text: turn.text,
-          })),
           tutors: tutors.slice(0, 60).map((tut) => ({
             fullName: tut.fullName,
             gradesTaught: tut.gradesTaught,
@@ -113,16 +174,36 @@ export const AssistantChatbot: React.FC<AssistantChatbotProps> = ({
         error?: string;
       };
 
+      if (response.status === 429) {
+        setQuestionsUsed(MAX_INFO_BOT_QUESTIONS);
+        setTurns([]);
+        setErrorMsg(payload.error || t.assistantLimitReached);
+        return;
+      }
+
       if (!response.ok || !payload.reply) {
+        setTurns([]);
         throw new Error(payload.error || 'Assistant could not answer right now.');
       }
 
-      setTurns((prev) => [
-        ...prev,
+      try {
+        await setDoc(usageRef, {
+          ownerId: user.uid,
+          askCount: 1,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Quota already enforced server-side if doc already existed
+      }
+
+      setQuestionsUsed(MAX_INFO_BOT_QUESTIONS);
+      setTurns([
+        userTurn,
         {
           id: `a_${Date.now()}`,
           role: 'assistant',
-          text: payload.reply!,
+          text: payload.reply,
         },
       ]);
     } catch (err) {
@@ -165,83 +246,103 @@ export const AssistantChatbot: React.FC<AssistantChatbotProps> = ({
               <div className="min-w-0">
                 <h3 className="font-display text-sm font-bold truncate">{t.assistantTitle}</h3>
                 <p className="text-[11px] text-slate-300 truncate font-mono-nums">
-                  {tutors.length} tutors · {parentRequests.length} parents
+                  {user
+                    ? `${loadingQuota ? '...' : `${questionsUsed} / ${MAX_INFO_BOT_QUESTIONS}`} ${t.assistantQuestionsUsedLabel}`
+                    : `${tutors.length} tutors · ${parentRequests.length} parents`}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
-              {turns.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTurns([]);
-                    setErrorMsg(null);
-                  }}
-                  title="Clear chat"
-                  className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setOpen(false)}
-                aria-label="Close assistant"
-                className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="Close assistant"
+              className="p-1.5 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
           {/* Messages */}
           <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F8FAFC] min-h-[240px]">
-            {turns.length === 0 && (
-              <div className="space-y-3">
-                <div className="p-3.5 bg-white border border-slate-200/90 rounded-2xl text-xs text-slate-600 leading-relaxed">
-                  {t.assistantWelcome}
+            {!user ? (
+              <div className="p-4 bg-white border border-amber-200 rounded-2xl space-y-3 text-center">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto">
+                  <Lock className="w-4 h-4 text-amber-700" />
                 </div>
-
-                <div className="space-y-1.5">
-                  {quickPrompts.map((prompt) => (
-                    <button
-                      key={prompt}
-                      type="button"
-                      disabled={loading}
-                      onClick={() => sendQuestion(prompt)}
-                      className="w-full text-left px-3 py-2 text-xs font-medium text-[#0F766E] bg-white border border-emerald-200/80 rounded-xl hover:bg-emerald-50 transition-colors"
-                    >
-                      {prompt}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {turns.map((turn) => (
-              <div
-                key={turn.id}
-                className={`flex ${turn.role === 'user' ? 'justify-end' : 'justify-start'}`}
-              >
-                <div
-                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words ${
-                    turn.role === 'user'
-                      ? 'bg-[#0F766E] text-white'
-                      : 'bg-white border border-slate-200/90 text-slate-800'
-                  }`}
+                <p className="text-xs text-slate-700 leading-relaxed">
+                  {t.assistantSignInRequired}
+                </p>
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors"
                 >
-                  {turn.text}
-                </div>
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>{t.assistantSignInBtn}</span>
+                </button>
               </div>
-            ))}
+            ) : loadingQuota ? (
+              <div className="py-10 flex items-center justify-center gap-2 text-xs text-slate-500">
+                <Loader2 className="w-4 h-4 animate-spin text-[#0F766E]" />
+                <span>{t.assistantThinking}</span>
+              </div>
+            ) : (
+              <>
+                {turns.length === 0 && !limitReached && (
+                  <div className="space-y-3">
+                    <div className="p-3.5 bg-white border border-slate-200/90 rounded-2xl text-xs text-slate-600 leading-relaxed">
+                      {t.assistantWelcome}
+                    </div>
 
-            {loading && (
-              <div className="flex justify-start">
-                <div className="bg-white border border-slate-200/90 rounded-2xl px-3.5 py-2.5 text-xs text-slate-500">
-                  {t.assistantThinking}
-                </div>
-              </div>
+                    <div className="space-y-1.5">
+                      {quickPrompts.map((prompt) => (
+                        <button
+                          key={prompt}
+                          type="button"
+                          disabled={loading}
+                          onClick={() => sendQuestion(prompt)}
+                          className="w-full text-left px-3 py-2 text-xs font-medium text-[#0F766E] bg-white border border-emerald-200/80 rounded-xl hover:bg-emerald-50 transition-colors"
+                        >
+                          {prompt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {turns.map((turn) => (
+                  <div
+                    key={turn.id}
+                    className={`flex ${turn.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                  >
+                    <div
+                      className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                        turn.role === 'user'
+                          ? 'bg-[#0F766E] text-white'
+                          : 'bg-white border border-slate-200/90 text-slate-800'
+                      }`}
+                    >
+                      {turn.text}
+                    </div>
+                  </div>
+                ))}
+
+                {loading && (
+                  <div className="flex justify-start">
+                    <div className="bg-white border border-slate-200/90 rounded-2xl px-3.5 py-2.5 text-xs text-slate-500">
+                      {t.assistantThinking}
+                    </div>
+                  </div>
+                )}
+
+                {limitReached && (
+                  <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 flex items-start gap-2 text-xs text-amber-900">
+                    <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>{t.assistantLimitReached}</span>
+                  </div>
+                )}
+              </>
             )}
 
             {errorMsg && (
@@ -265,6 +366,7 @@ export const AssistantChatbot: React.FC<AssistantChatbotProps> = ({
             <textarea
               rows={1}
               maxLength={800}
+              disabled={!user || loading || loadingQuota || limitReached}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
@@ -273,12 +375,18 @@ export const AssistantChatbot: React.FC<AssistantChatbotProps> = ({
                   sendQuestion(input);
                 }
               }}
-              placeholder={t.assistantPlaceholder}
-              className="flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm bg-[#F8FAFC] focus:bg-white border border-slate-200 rounded-xl resize-none focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
+              placeholder={
+                !user
+                  ? t.assistantSignInRequired
+                  : limitReached
+                    ? t.assistantLimitReached
+                    : t.assistantPlaceholder
+              }
+              className="flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm bg-[#F8FAFC] focus:bg-white border border-slate-200 rounded-xl resize-none disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
             />
             <button
               type="submit"
-              disabled={loading || !input.trim()}
+              disabled={!user || loading || loadingQuota || limitReached || !input.trim()}
               aria-label={t.chatSendBtn}
               className="p-2.5 text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] disabled:opacity-50 transition-colors shrink-0"
             >

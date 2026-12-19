@@ -8,7 +8,10 @@ import {
   Languages,
   MapPin,
   RotateCcw,
+  Scale,
   Search,
+  ShieldCheck,
+  Star,
   UserCheck,
   X,
 } from 'lucide-react';
@@ -26,7 +29,12 @@ import {
   type Language,
   type ParentRequest,
   type TutorProfile,
+  type TutorReview,
 } from '../types';
+import { TutorAvailabilityGrid } from './TutorAvailabilityGrid';
+import { TutorBadgeModal } from './TutorBadgeModal';
+import { TutorCompareModal } from './TutorCompareModal';
+import { VillageCoverageMap } from './VillageCoverageMap';
 
 interface DirectorySectionProps {
   t: TranslationDict;
@@ -35,8 +43,10 @@ interface DirectorySectionProps {
   onChangeTab: (tab: 'tutors' | 'parents') => void;
   tutors: TutorProfile[];
   parentRequests: ParentRequest[];
+  reviews?: TutorReview[];
   loading: boolean;
   onProposeWithTutor: (tutor: TutorProfile) => void;
+  onRequestTrialWithTutor?: (tutor: TutorProfile) => void;
   onProposeWithParent: (request: ParentRequest) => void;
 }
 
@@ -59,8 +69,10 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
   onChangeTab,
   tutors,
   parentRequests,
+  reviews = [],
   loading,
   onProposeWithTutor,
+  onRequestTrialWithTutor,
   onProposeWithParent,
 }) => {
   const [gradeBand, setGradeBand] = useState<GradeBand>('all');
@@ -71,9 +83,13 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
   const [maxRateFilter, setMaxRateFilter] = useState<string>('');
   const [sortMode, setSortMode] = useState<SortMode>('recommended');
   const [savedOnly, setSavedOnly] = useState<boolean>(false);
+  const [showMap, setShowMap] = useState<boolean>(false);
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
   const [selectedTutor, setSelectedTutor] = useState<TutorProfile | null>(null);
   const [selectedParent, setSelectedParent] = useState<ParentRequest | null>(null);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [showCompareModal, setShowCompareModal] = useState(false);
+  const [badgeTutor, setBadgeTutor] = useState<TutorProfile | null>(null);
   const [savedIds, setSavedIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(SAVED_STORAGE_KEY);
@@ -100,11 +116,21 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
       if (e.key === 'Escape') {
         setSelectedTutor(null);
         setSelectedParent(null);
+        setShowCompareModal(false);
+        setBadgeTutor(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  const toggleCompare = (id: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(id)) return prev.filter((item) => item !== id);
+      if (prev.length >= 3) return prev;
+      return [...prev, id];
+    });
+  };
 
   const toggleSave = (id: string) => {
     setSavedIds((prev) =>
@@ -145,6 +171,16 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
     const hasSample = parentRequests.some((item) => item.id === SAMPLE_BABY_STUDENT_REQUEST.id);
     return hasSample ? parentRequests : [SAMPLE_BABY_STUDENT_REQUEST, ...parentRequests];
   }, [parentRequests]);
+
+  const reviewsByTutor = useMemo(() => {
+    const map = new Map<string, TutorReview[]>();
+    reviews.forEach((rev) => {
+      const list = map.get(rev.tutorProfileId) || [];
+      list.push(rev);
+      map.set(rev.tutorProfileId, list);
+    });
+    return map;
+  }, [reviews]);
 
   const filteredTutors = useMemo(() => {
     const matched = allTutors.filter((tutor) => {
@@ -338,7 +374,20 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
               })}
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowMap((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap shrink-0 ${
+                  showMap
+                    ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                    : 'bg-[#F8FAFC] text-slate-700 border-slate-200 hover:bg-white hover:border-slate-300'
+                }`}
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                <span>{t.villageMapToggle}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setSavedOnly((prev) => !prev)}
@@ -454,6 +503,27 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
           )}
         </div>
 
+        {showMap && (
+          <div className="mb-8">
+            <VillageCoverageMap
+              t={t}
+              tutors={allTutors}
+              parents={allParentRequests}
+              activeVillageFilter={villageQuery}
+              onSelectVillage={(zone) => {
+                if (!zone) {
+                  setVillageQuery('');
+                  setPlaceFilter('all');
+                } else {
+                  setPlaceFilter('all');
+                  setVillageQuery(zone);
+                }
+              }}
+              onClose={() => setShowMap(false)}
+            />
+          </div>
+        )}
+
         {/* Listings */}
         {loading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -480,9 +550,38 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="space-y-4">
+              {compareIds.length > 0 && (
+                <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-emerald-950">
+                    <Scale className="w-4 h-4 text-[#0F766E] shrink-0" />
+                    <span>
+                      {t.compareTutorsTitle} ({compareIds.length}/3)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCompareIds([])}
+                      className="px-3 py-1.5 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"
+                    >
+                      {t.compareClearBtn}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowCompareModal(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59]"
+                    >
+                      <Scale className="w-3.5 h-3.5" />
+                      <span>{t.compareTutorsBtn}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {filteredTutors.map((tutor) => {
                 const isSaved = savedIds.includes(tutor.id);
+                const isCompared = compareIds.includes(tutor.id);
                 return (
                   <article
                     key={tutor.id}
@@ -519,8 +618,23 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
                             <p className="text-xs text-slate-500 truncate mt-0.5">
                               {tutor.educationSummary}
                             </p>
-                            <p className="text-[11px] font-mono-nums text-slate-400 mt-0.5">
-                              {tutor.experienceYears} yrs exp
+                            <p className="text-[11px] font-mono-nums text-slate-400 mt-0.5 flex items-center gap-1.5">
+                              <span>{tutor.experienceYears} yrs exp</span>
+                              {(() => {
+                                const tutorRevs = reviewsByTutor.get(tutor.id) || [];
+                                if (tutorRevs.length === 0) return null;
+                                const avg =
+                                  tutorRevs.reduce((s, r) => s + r.rating, 0) / tutorRevs.length;
+                                return (
+                                  <span className="inline-flex items-center gap-0.5 text-amber-600 font-semibold">
+                                    <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                                    <span>{avg.toFixed(1)}</span>
+                                    <span className="text-slate-400 font-normal">
+                                      ({tutorRevs.length})
+                                    </span>
+                                  </span>
+                                );
+                              })()}
                             </p>
                           </div>
                         </button>
@@ -589,18 +703,50 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={() => setSelectedTutor(tutor)}
-                          className="px-3 py-2 text-xs font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+                          onClick={() => toggleCompare(tutor.id)}
+                          disabled={!isCompared && compareIds.length >= 3}
+                          title={t.compareTutorsBtn}
+                          className={`inline-flex items-center gap-1 px-2 py-2 text-xs font-semibold rounded-xl border transition-colors whitespace-nowrap shrink-0 disabled:opacity-45 ${
+                            isCompared
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-[#F8FAFC] text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
                         >
-                          {t.viewDetails}
+                          <Scale className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">{t.compareTutorsBtn}</span>
                         </button>
                         <button
                           type="button"
+                          onClick={() => setBadgeTutor(tutor)}
+                          title={t.digitalBadgeBtn}
+                          className="inline-flex items-center gap-1 px-2 py-2 text-xs font-semibold text-[#0F766E] bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-emerald-50 hover:border-emerald-200 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">{t.digitalBadgeBtn}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTutor(tutor)}
+                          className="px-2.5 py-2 text-xs font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          {t.viewDetails}
+                        </button>
+                        {onRequestTrialWithTutor && (
+                          <button
+                            type="button"
+                            onClick={() => onRequestTrialWithTutor(tutor)}
+                            className="px-2.5 py-2 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors whitespace-nowrap shrink-0"
+                          >
+                            {t.requestTrialBtn}
+                          </button>
+                        )}
+                        <button
+                          type="button"
                           onClick={() => onProposeWithTutor(tutor)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0"
+                          className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0"
                         >
                           <span>{t.proposeMatch}</span>
                           <ArrowRight className="w-3.5 h-3.5" />
@@ -610,6 +756,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
                   </article>
                 );
               })}
+              </div>
             </div>
           )
         ) : filteredParents.length === 0 ? (
@@ -863,6 +1010,50 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
                   <span>{selectedTutor.languagesSpoken.join(' · ')}</span>
                 </div>
               </div>
+
+              {/* Weekly Availability Grid */}
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <h4 className="text-xs font-semibold text-slate-500">{t.availabilityLabel}</h4>
+                <TutorAvailabilityGrid
+                  t={t}
+                  selectedSlots={selectedTutor.weeklyAvailability || []}
+                  readOnly
+                  compact
+                />
+              </div>
+
+              {/* Verified Parent Reviews */}
+              <div className="pt-3 border-t border-slate-100 space-y-2">
+                <h4 className="text-xs font-semibold text-slate-500">
+                  {t.reviewsTitle}{' '}
+                  <span className="font-mono-nums">
+                    ({(reviewsByTutor.get(selectedTutor.id) || []).length})
+                  </span>
+                </h4>
+                {(reviewsByTutor.get(selectedTutor.id) || []).length === 0 ? (
+                  <p className="text-xs text-slate-500">{t.noReviewsYet}</p>
+                ) : (
+                  <div className="space-y-2">
+                    {(reviewsByTutor.get(selectedTutor.id) || []).map((rev) => (
+                      <div
+                        key={rev.id}
+                        className="p-3 rounded-xl bg-[#F8FAFC] border border-slate-200/80 text-xs space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-900">
+                            {rev.parentDisplayName}
+                          </span>
+                          <span className="inline-flex items-center gap-0.5 text-amber-500 font-mono-nums font-bold">
+                            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                            <span>{rev.rating}/5</span>
+                          </span>
+                        </div>
+                        <p className="text-slate-700 leading-relaxed">{rev.comment}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
@@ -874,18 +1065,45 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
                     : t.pendingVerification}
                 </span>
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = selectedTutor;
-                  setSelectedTutor(null);
-                  onProposeWithTutor(target);
-                }}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors"
-              >
-                <span>{t.proposeMatch}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = selectedTutor;
+                    setSelectedTutor(null);
+                    setBadgeTutor(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 transition-colors"
+                >
+                  <ShieldCheck className="w-4 h-4 text-[#0F766E]" />
+                  <span>{t.digitalBadgeBtn}</span>
+                </button>
+                {onRequestTrialWithTutor && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = selectedTutor;
+                      setSelectedTutor(null);
+                      onRequestTrialWithTutor(target);
+                    }}
+                    className="px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors"
+                  >
+                    {t.requestTrialBtn}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = selectedTutor;
+                    setSelectedTutor(null);
+                    onProposeWithTutor(target);
+                  }}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors"
+                >
+                  <span>{t.proposeMatch}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -985,6 +1203,39 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {showCompareModal && (
+        <TutorCompareModal
+          t={t}
+          lang={lang}
+          tutors={compareIds
+            .map((id) =>
+              [...tutors, ...(tutors.length === 0 ? [SAMPLE_TUTOR] : [])].find(
+                (tut) => tut.id === id
+              )
+            )
+            .filter((x): x is TutorProfile => Boolean(x))}
+          reviews={reviews}
+          onRemove={(id) =>
+            setCompareIds((prev) => {
+              const next = prev.filter((item) => item !== id);
+              if (next.length === 0) setShowCompareModal(false);
+              return next;
+            })
+          }
+          onPropose={(tutor) => onProposeWithTutor(tutor)}
+          onClose={() => setShowCompareModal(false)}
+        />
+      )}
+
+      {badgeTutor && (
+        <TutorBadgeModal
+          t={t}
+          lang={lang}
+          tutor={badgeTutor}
+          onClose={() => setBadgeTutor(null)}
+        />
       )}
     </section>
   );

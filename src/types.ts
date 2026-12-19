@@ -63,6 +63,89 @@ export const VILLAGE_SUGGESTIONS = [
   'Adama — Franko',
 ] as const;
 
+export const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+export type WeekDay = (typeof WEEK_DAYS)[number];
+
+export const TIME_SLOTS = ['morning', 'afternoon', 'evening'] as const;
+export type TimeSlot = (typeof TIME_SLOTS)[number];
+
+export interface SessionLog {
+  id: string;
+  matchId: string;
+  parentOwnerId: string;
+  tutorOwnerId: string;
+  studentName: string;
+  tutorDisplayName: string;
+  date: string;
+  hours: number;
+  topicNote: string;
+  parentConfirmed: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface TutorReview {
+  id: string;
+  tutorProfileId: string;
+  matchId: string;
+  parentOwnerId: string;
+  parentDisplayName: string;
+  rating: number;
+  comment: string;
+  createdAt?: unknown;
+}
+
+export interface SavedStudyItem {
+  id: string;
+  ownerId: string;
+  kind: 'bookmark' | 'quiz' | 'exam' | 'hint';
+  title: string;
+  gradeLevel: GradeLevel;
+  subject: string;
+  content: string;
+  score: number;
+  totalQuestions: number;
+  createdAt?: unknown;
+}
+
+export type PaymentMethod = 'none' | 'telebirr' | 'cbe_birr' | 'bank_transfer' | 'cash';
+export type PaymentStatus = 'none' | 'submitted' | 'verified';
+
+export interface PromoCode {
+  id: string;
+  code: string;
+  discountType: 'percent' | 'fixed';
+  discountValue: number;
+  referrerName: string;
+  maxUses: number;
+  active: boolean;
+  createdByUid: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface StudyGoal {
+  id: string;
+  ownerId: string;
+  weeklyQuizTarget: number;
+  currentStreak: number;
+  longestStreak: number;
+  lastStudyDate: string;
+  totalQuizzesCompleted: number;
+  totalExamsCompleted: number;
+  totalHintsUsed: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface QuizQuestion {
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  topic: string;
+}
+
 export interface ParentRequest {
   id: string;
   ownerId: string;
@@ -111,6 +194,7 @@ export interface TutorProfile {
   isSample?: boolean;
   samplePhotoUrl?: string;
   profilePhotoDataUrl?: string;
+  weeklyAvailability?: string[];
 }
 
 export interface PrivateDocument {
@@ -157,6 +241,15 @@ export interface MatchAgreement {
   parentOfflineFeePaid: boolean;
   tutorOfflineFeePaid: boolean;
   offlineFeeReceiptNote: string;
+  isTrial?: boolean;
+  trialSlot?: string;
+  paymentMethod?: PaymentMethod;
+  paymentReference?: string;
+  paymentAmountEtb?: number;
+  paymentNote?: string;
+  paymentStatus?: PaymentStatus;
+  promoCode?: string;
+  discountEtb?: number;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -190,7 +283,22 @@ export type ChatTarget = {
   userRole?: 'parent' | 'tutor' | 'user';
 };
 
-export type StudyMode = 'notes' | 'questions' | 'answers' | 'qa';
+export type StudyMode =
+  | 'notes'
+  | 'questions'
+  | 'quiz'
+  | 'answers'
+  | 'hint'
+  | 'flashcards'
+  | 'lesson_plan'
+  | 'qa'
+  | 'exam';
+
+export interface FlashcardItem {
+  front: string;
+  back: string;
+  hint: string;
+}
 
 export interface StudyMaterial {
   id: string;
@@ -231,6 +339,15 @@ export const SAMPLE_TUTOR: TutorProfile = {
   status: 'approved',
   isSample: true,
   samplePhotoUrl: '/assets/aistudio/image_ef19fdb2.jpg',
+  weeklyAvailability: [
+    'Mon_afternoon',
+    'Tue_afternoon',
+    'Wed_afternoon',
+    'Thu_evening',
+    'Fri_afternoon',
+    'Sat_morning',
+    'Sat_afternoon',
+  ],
 };
 
 export const SAMPLE_BABY_STUDENT_REQUEST: ParentRequest = {

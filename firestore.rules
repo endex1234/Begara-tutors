@@ -47,6 +47,10 @@ service cloud.firestore {
       return arr is list && arr.size() >= 1 && arr.size() <= maxLen && arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 80;
     }
 
+    function isOptionalBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 40));
+    }
+
     // Validation Blueprint: ParentRequest
     function isValidParentRequest(data) {
       return data.keys().hasAll([
@@ -93,7 +97,7 @@ service cloud.firestore {
         'villagesCovered', 'city', 'hourlyRateMin', 'hourlyRateMax',
         'experienceYears', 'educationSummary', 'languagesSpoken',
         'hasNationalId', 'hasCv', 'nationalIdVerified', 'cvVerified',
-        'status', 'profilePhotoDataUrl', 'createdAt', 'updatedAt'
+        'status', 'profilePhotoDataUrl', 'weeklyAvailability', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.ownerId)
       && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
@@ -120,6 +124,7 @@ service cloud.firestore {
           data.profilePhotoDataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
         )
       ))
+      && (!('weeklyAvailability' in data) || isOptionalBoundedStringList(data.weeklyAvailability, 21))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -186,7 +191,9 @@ service cloud.firestore {
         'studentName', 'gradeLevel', 'village', 'agreedHourlyRate',
         'parentHasId', 'tutorHasId', 'tutorHasCv', 'status', 'adminNote',
         'parentOfflineFeeEtb', 'tutorOfflineFeeEtb', 'parentOfflineFeePaid',
-        'tutorOfflineFeePaid', 'offlineFeeReceiptNote', 'createdAt', 'updatedAt'
+        'tutorOfflineFeePaid', 'offlineFeeReceiptNote', 'isTrial', 'trialSlot',
+        'paymentMethod', 'paymentReference', 'paymentAmountEtb', 'paymentNote',
+        'paymentStatus', 'promoCode', 'discountEtb', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.parentRequestId)
       && isValidId(data.tutorProfileId)
@@ -210,6 +217,15 @@ service cloud.firestore {
       && data.parentOfflineFeePaid is bool
       && data.tutorOfflineFeePaid is bool
       && data.offlineFeeReceiptNote is string && data.offlineFeeReceiptNote.size() <= 300
+      && (!('isTrial' in data) || data.isTrial is bool)
+      && (!('trialSlot' in data) || (data.trialSlot is string && data.trialSlot.size() <= 40))
+      && (!('paymentMethod' in data) || data.paymentMethod in ['none', 'telebirr', 'cbe_birr', 'bank_transfer', 'cash'])
+      && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 100))
+      && (!('paymentAmountEtb' in data) || (data.paymentAmountEtb is number && data.paymentAmountEtb >= 0 && data.paymentAmountEtb <= 500000))
+      && (!('paymentNote' in data) || (data.paymentNote is string && data.paymentNote.size() <= 240))
+      && (!('paymentStatus' in data) || data.paymentStatus in ['none', 'submitted', 'verified'])
+      && (!('promoCode' in data) || (data.promoCode is string && data.promoCode.size() <= 40))
+      && (!('discountEtb' in data) || (data.discountEtb is number && data.discountEtb >= 0 && data.discountEtb <= 50000))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -301,6 +317,126 @@ service cloud.firestore {
       ])
       && isValidId(data.ownerId)
       && data.uploadCount is int && data.uploadCount >= 1 && data.uploadCount <= 2
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AssistantUsage
+    function isValidAssistantUsage(data) {
+      return data.keys().hasAll([
+        'ownerId', 'askCount', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'askCount', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.askCount is int && data.askCount == 1
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: SessionLog
+    function isValidSessionLog(data) {
+      return data.keys().hasAll([
+        'matchId', 'parentOwnerId', 'tutorOwnerId', 'studentName',
+        'tutorDisplayName', 'date', 'hours', 'topicNote',
+        'parentConfirmed', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'matchId', 'parentOwnerId', 'tutorOwnerId', 'studentName',
+        'tutorDisplayName', 'date', 'hours', 'topicNote',
+        'parentConfirmed', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.matchId)
+      && isValidId(data.parentOwnerId)
+      && isValidId(data.tutorOwnerId)
+      && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80
+      && data.tutorDisplayName is string && data.tutorDisplayName.size() >= 1 && data.tutorDisplayName.size() <= 100
+      && data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+      && data.hours is number && data.hours >= 0.5 && data.hours <= 12
+      && data.topicNote is string && data.topicNote.size() >= 1 && data.topicNote.size() <= 500
+      && data.parentConfirmed is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: TutorReview
+    function isValidTutorReview(data) {
+      return data.keys().hasAll([
+        'tutorProfileId', 'matchId', 'parentOwnerId', 'parentDisplayName',
+        'rating', 'comment', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'tutorProfileId', 'matchId', 'parentOwnerId', 'parentDisplayName',
+        'rating', 'comment', 'createdAt'
+      ])
+      && isValidId(data.tutorProfileId)
+      && isValidId(data.matchId)
+      && isValidId(data.parentOwnerId)
+      && data.parentDisplayName is string && data.parentDisplayName.size() >= 1 && data.parentDisplayName.size() <= 80
+      && data.rating is int && data.rating >= 1 && data.rating <= 5
+      && data.comment is string && data.comment.size() >= 4 && data.comment.size() <= 500
+      && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: SavedStudyItem
+    function isValidSavedStudyItem(data) {
+      return data.keys().hasAll([
+        'ownerId', 'kind', 'title', 'gradeLevel', 'subject',
+        'content', 'score', 'totalQuestions', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'kind', 'title', 'gradeLevel', 'subject',
+        'content', 'score', 'totalQuestions', 'createdAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.kind in ['bookmark', 'quiz', 'exam', 'hint']
+      && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+      && isValidGrade(data.gradeLevel)
+      && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+      && data.content is string && data.content.size() >= 1 && data.content.size() <= 6000
+      && data.score is int && data.score >= 0 && data.score <= 50
+      && data.totalQuestions is int && data.totalQuestions >= 0 && data.totalQuestions <= 50
+      && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: PromoCode
+    function isValidPromoCode(data) {
+      return data.keys().hasAll([
+        'code', 'discountType', 'discountValue', 'referrerName',
+        'maxUses', 'active', 'createdByUid', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'code', 'discountType', 'discountValue', 'referrerName',
+        'maxUses', 'active', 'createdByUid', 'createdAt', 'updatedAt'
+      ])
+      && data.code is string && data.code.size() >= 3 && data.code.size() <= 32 && data.code.matches('^[A-Z0-9_\\-]+$')
+      && data.discountType in ['percent', 'fixed']
+      && data.discountValue is number && data.discountValue > 0
+      && (data.discountType != 'percent' || data.discountValue <= 100)
+      && (data.discountType != 'fixed' || data.discountValue <= 50000)
+      && data.referrerName is string && data.referrerName.size() <= 100
+      && data.maxUses is int && data.maxUses >= 1 && data.maxUses <= 10000
+      && data.active is bool
+      && isValidId(data.createdByUid)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: StudyGoal
+    function isValidStudyGoal(data) {
+      return data.keys().hasAll([
+        'ownerId', 'weeklyQuizTarget', 'currentStreak', 'longestStreak',
+        'lastStudyDate', 'totalQuizzesCompleted', 'totalExamsCompleted',
+        'totalHintsUsed', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'weeklyQuizTarget', 'currentStreak', 'longestStreak',
+        'lastStudyDate', 'totalQuizzesCompleted', 'totalExamsCompleted',
+        'totalHintsUsed', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.weeklyQuizTarget is int && data.weeklyQuizTarget >= 1 && data.weeklyQuizTarget <= 50
+      && data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 3650
+      && data.longestStreak is int && data.longestStreak >= 0 && data.longestStreak <= 3650
+      && data.lastStudyDate is string && (data.lastStudyDate == '' || data.lastStudyDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+      && data.totalQuizzesCompleted is int && data.totalQuizzesCompleted >= 0 && data.totalQuizzesCompleted <= 10000
+      && data.totalExamsCompleted is int && data.totalExamsCompleted >= 0 && data.totalExamsCompleted <= 10000
+      && data.totalHintsUsed is int && data.totalHintsUsed >= 0 && data.totalHintsUsed <= 10000
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -405,7 +541,7 @@ service cloud.firestore {
               'fullName', 'bio', 'gradesTaught', 'subjects', 'villagesCovered',
               'city', 'hourlyRateMin', 'hourlyRateMax', 'experienceYears',
               'educationSummary', 'languagesSpoken', 'status', 'profilePhotoDataUrl',
-              'updatedAt'
+              'weeklyAvailability', 'updatedAt'
             ])
           )
         );
@@ -536,6 +672,18 @@ service cloud.firestore {
             && (existing().parentOwnerId == request.auth.uid || existing().tutorOwnerId == request.auth.uid)
             && incoming().status == 'rejected'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          (
+            existing().status in ['pending_admin_approval', 'approved', 'completed']
+            && existing().parentOwnerId == request.auth.uid
+            && incoming().status == existing().status
+            && incoming().paymentStatus == 'submitted'
+            && incoming().paymentMethod in ['telebirr', 'cbe_birr', 'bank_transfer', 'cash']
+            && incoming().paymentReference is string && incoming().paymentReference.size() >= 3
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'paymentMethod', 'paymentReference', 'paymentAmountEtb', 'paymentNote',
+              'paymentStatus', 'updatedAt'
+            ])
           )
         );
 
@@ -722,6 +870,175 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Per-user Tutors & Parents Info Bot quota (strictly 1 question per account)
+    match /assistantUsage/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isSignedIn()
+        && userId == request.auth.uid
+        && isValidAssistantUsage(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().askCount == 1
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Lesson Attendance & Progress Logs (per approved match)
+    match /sessionLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (
+        existing().parentOwnerId == request.auth.uid ||
+        existing().tutorOwnerId == request.auth.uid ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().parentOwnerId == request.auth.uid ||
+        existing().tutorOwnerId == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isValidId(logId)
+        && isSignedIn()
+        && isValidSessionLog(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().tutorOwnerId == request.auth.uid || isAdmin())
+        && (incoming().parentConfirmed == false || isAdmin())
+        && exists(/databases/$(database)/documents/matchAgreements/$(incoming().matchId))
+        && get(/databases/$(database)/documents/matchAgreements/$(incoming().matchId)).data.status in ['approved', 'completed']
+        && get(/databases/$(database)/documents/matchAgreements/$(incoming().matchId)).data.parentOwnerId == incoming().parentOwnerId
+        && get(/databases/$(database)/documents/matchAgreements/$(incoming().matchId)).data.tutorOwnerId == incoming().tutorOwnerId;
+
+      allow update: if isValidId(logId)
+        && isSignedIn()
+        && isValidSessionLog(incoming())
+        && incoming().matchId == existing().matchId
+        && incoming().parentOwnerId == existing().parentOwnerId
+        && incoming().tutorOwnerId == existing().tutorOwnerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().parentOwnerId == request.auth.uid
+            && incoming().parentConfirmed == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['parentConfirmed', 'updatedAt'])
+          ) ||
+          (
+            existing().tutorOwnerId == request.auth.uid
+            && existing().parentConfirmed == false
+            && incoming().parentConfirmed == false
+            && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'hours', 'topicNote', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(logId) && isSignedIn() && (
+        isAdmin() ||
+        (existing().tutorOwnerId == request.auth.uid && existing().parentConfirmed == false)
+      );
+    }
+
+    // Verified Parent Ratings & Reviews (publicly readable, 1 per approved match)
+    match /tutorReviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+
+      allow create: if isValidId(reviewId)
+        && isSignedIn()
+        && isValidTutorReview(incoming())
+        && reviewId == 'rev_' + incoming().matchId
+        && incoming().parentOwnerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/matchAgreements/$(incoming().matchId))
+        && get(/databases/$(database)/documents/matchAgreements/$(incoming().matchId)).data.parentOwnerId == request.auth.uid
+        && get(/databases/$(database)/documents/matchAgreements/$(incoming().matchId)).data.tutorProfileId == incoming().tutorProfileId
+        && get(/databases/$(database)/documents/matchAgreements/$(incoming().matchId)).data.status in ['approved', 'completed'];
+
+      allow update: if false;
+
+      allow delete: if isValidId(reviewId) && isAdmin();
+    }
+
+    // Learn Online Saved Study History & Quiz Results
+    match /savedStudyItems/{itemId} {
+      allow get: if isValidId(itemId) && isSignedIn() && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isValidId(itemId)
+        && isSignedIn()
+        && isValidSavedStudyItem(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isValidId(itemId) && isSignedIn() && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // Tutor Referral & Promo Codes (active codes readable by signed-in users, managed by admin)
+    match /promoCodes/{codeId} {
+      allow get: if isValidId(codeId) && (isAdmin() || (isSignedIn() && existing().active == true));
+      allow list: if isAdmin() || (isSignedIn() && existing().active == true);
+
+      allow create: if isValidId(codeId)
+        && isAdmin()
+        && isValidPromoCode(incoming())
+        && codeId == incoming().code
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(codeId)
+        && isAdmin()
+        && isValidPromoCode(incoming())
+        && incoming().code == existing().code
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(codeId) && isAdmin();
+    }
+
+    // Per-user Learn Online Study Goals & Streaks
+    match /studyGoals/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isSignedIn()
+        && userId == request.auth.uid
+        && isValidStudyGoal(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && userId == request.auth.uid
+        && isValidStudyGoal(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'weeklyQuizTarget', 'currentStreak', 'longestStreak',
+          'lastStudyDate', 'totalQuizzesCompleted', 'totalExamsCompleted',
+          'totalHintsUsed', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && (isAdmin() || (isSignedIn() && userId == request.auth.uid));
     }
 
     // Connection check doc

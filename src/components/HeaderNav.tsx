@@ -20,6 +20,9 @@ interface HeaderNavProps {
   onGoHome?: () => void;
   user: User | null;
   isAdmin: boolean;
+  unreadMessagesCount?: number;
+  pendingAdminCount?: number;
+  approvedMatchCount?: number;
   onSignIn: () => void;
   onSignOut: () => void;
 }
@@ -31,6 +34,9 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   onGoHome,
   user,
   isAdmin,
+  unreadMessagesCount = 0,
+  pendingAdminCount = 0,
+  approvedMatchCount = 0,
   onSignIn,
   onSignOut,
 }) => {
@@ -79,12 +85,20 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
         <nav className="hidden lg:flex items-center gap-5 xl:gap-6 text-sm font-medium text-slate-600">
           {navItems.map((item) => {
             const active = activeSection === item.id;
+            const badgeCount =
+              item.id === 'messages'
+                ? unreadMessagesCount
+                : item.id === 'admin' && isAdmin
+                  ? pendingAdminCount
+                  : item.id === 'agreements'
+                    ? approvedMatchCount
+                    : 0;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleNav(item.id)}
-                className={`relative whitespace-nowrap shrink-0 py-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0F766E] rounded-sm ${
+                className={`relative whitespace-nowrap shrink-0 py-1.5 inline-flex items-center gap-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0F766E] rounded-sm ${
                   active ? 'text-[#0F766E] font-semibold' : 'hover:text-slate-900'
                 }`}
               >
@@ -92,6 +106,11 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
                   {item.label}
                   {item.id === 'admin' && isAdmin ? ' *' : ''}
                 </span>
+                {badgeCount > 0 && (
+                  <span className="font-mono-nums text-[10px] font-bold leading-none px-1.5 py-0.5 rounded-full bg-red-600 text-white">
+                    {badgeCount > 9 ? '9+' : badgeCount}
+                  </span>
+                )}
                 {active && (
                   <span
                     aria-hidden="true"
@@ -144,21 +163,38 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
 
       {mobileOpen && (
         <div className="lg:hidden bg-white/95 backdrop-blur-md border-t border-slate-200 px-4 py-3 space-y-1">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => handleNav(item.id)}
-              className={`block w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                activeSection === item.id
-                  ? 'bg-[#0F766E]/10 text-[#0F766E] font-semibold'
-                  : 'text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              {item.label}
-              {item.id === 'admin' && isAdmin ? ' *' : ''}
-            </button>
-          ))}
+          {navItems.map((item) => {
+            const badgeCount =
+              item.id === 'messages'
+                ? unreadMessagesCount
+                : item.id === 'admin' && isAdmin
+                  ? pendingAdminCount
+                  : item.id === 'agreements'
+                    ? approvedMatchCount
+                    : 0;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleNav(item.id)}
+                className={`flex items-center justify-between w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                  activeSection === item.id
+                    ? 'bg-[#0F766E]/10 text-[#0F766E] font-semibold'
+                    : 'text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <span>
+                  {item.label}
+                  {item.id === 'admin' && isAdmin ? ' *' : ''}
+                </span>
+                {badgeCount > 0 && (
+                  <span className="font-mono-nums text-[10px] font-bold leading-none px-1.5 py-0.5 rounded-full bg-red-600 text-white">
+                    {badgeCount > 9 ? '9+' : badgeCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
           <div className="pt-2 mt-1 border-t border-slate-100 sm:hidden">
             <PWAInstallButton t={t} compactOnMobile={false} />
           </div>

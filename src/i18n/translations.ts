@@ -167,6 +167,10 @@ export interface TranslationDict {
   assistantPrompt1: string;
   assistantPrompt2: string;
   assistantPrompt3: string;
+  assistantSignInRequired: string;
+  assistantSignInBtn: string;
+  assistantQuestionsUsedLabel: string;
+  assistantLimitReached: string;
   installAppBtn: string;
   installModalTitle: string;
   installIosStep1: string;
@@ -219,6 +223,82 @@ export interface TranslationDict {
   learnSignInUploadBtn: string;
   learnUploadsUsedLabel: string;
   learnUploadLimitReached: string;
+  learnTabQuiz: string;
+  learnGenerateQuizBtn: string;
+  learnSaveBookmarkBtn: string;
+  learnSavedBadge: string;
+  learnSavedHistoryTitle: string;
+  learnNoSavedHistory: string;
+  learnSignInToSave: string;
+  availabilityLabel: string;
+  availabilityMorning: string;
+  availabilityAfternoon: string;
+  availabilityEvening: string;
+  requestTrialBtn: string;
+  trialRequestTitle: string;
+  trialBadge: string;
+  trialSlotLabel: string;
+  reviewsTitle: string;
+  leaveReviewTitle: string;
+  submitReviewBtn: string;
+  reviewSubmittedLabel: string;
+  noReviewsYet: string;
+  attendanceTitle: string;
+  logSessionBtn: string;
+  confirmSessionBtn: string;
+  sessionConfirmedLabel: string;
+  awaitingParentConfirm: string;
+  totalHoursLabel: string;
+  estimatedTuitionLabel: string;
+  printReceiptBtn: string;
+  receiptTitle: string;
+  adminQuotasTab: string;
+  resetInfoBotBtn: string;
+  resetUploadQuotaBtn: string;
+  quotaResetSuccess: string;
+  unreadMessagesAlert: string;
+  pendingAdminAlert: string;
+  approvedMatchAlert: string;
+  examHubTab: string;
+  examHubTitle: string;
+  homeworkHintTab: string;
+  homeworkHintBtn: string;
+  readAloudBtn: string;
+  stopReadingBtn: string;
+  weeklyReportBtn: string;
+  weeklyReportTitle: string;
+  paymentRefTitle: string;
+  paymentMethodLabel: string;
+  paymentRefCodeLabel: string;
+  submitPaymentRefBtn: string;
+  verifyPaymentBtn: string;
+  paymentVerifiedLabel: string;
+  paymentSubmittedLabel: string;
+  promoCodeLabel: string;
+  promoApplyBtn: string;
+  promoAppliedLabel: string;
+  promoInvalidLabel: string;
+  adminAnalyticsTab: string;
+  adminPromosTab: string;
+  villageMapToggle: string;
+  villageMapTitle: string;
+  villageMapPrivacy: string;
+  exportCsvBtn: string;
+  studyStreakLabel: string;
+  weeklyGoalLabel: string;
+  flashcardsTab: string;
+  flashcardsBtn: string;
+  lessonPlanTab: string;
+  lessonPlanBtn: string;
+  glossaryHubTab: string;
+  masteryHeatmapTitle: string;
+  timerWidgetTitle: string;
+  useInSessionLogBtn: string;
+  compareTutorsBtn: string;
+  compareTutorsTitle: string;
+  compareClearBtn: string;
+  digitalBadgeBtn: string;
+  digitalBadgeTitle: string;
 }
 
 export const TRANSLATIONS: Record<Language, TranslationDict> = {
@@ -234,7 +314,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     signIn: 'Sign In',
     signOut: 'Sign Out',
     heroTitle: 'Verified home tutors in your village.',
-    heroSubtitle: 'KG 1–G12 · National ID checked · Coordinator approved',
+    heroSubtitle: 'KG 1–G12 · National ID & CV checked · Coordinator approved',
     heroPrimaryCta: 'Apply as Parent',
     heroSecondaryCta: 'Apply as Tutor',
     backToHome: 'Back to Home',
@@ -382,6 +462,10 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     assistantPrompt1: 'Which tutors are available in Jemo or Ayertena?',
     assistantPrompt2: 'What parent tutoring requests and budgets are open right now?',
     assistantPrompt3: 'Which tutors teach Mathematics or KG 1–3?',
+    assistantSignInRequired: 'Sign in with Google to ask the Info Bot (1 question allowed per account).',
+    assistantSignInBtn: 'Sign In to Ask',
+    assistantQuestionsUsedLabel: 'question used',
+    assistantLimitReached: 'You have used your 1 allowed question with the Info Bot. Message Coordinator Endalamaw for more help.',
     installAppBtn: 'Install App',
     installModalTitle: 'Install Birhan Tutors App',
     installIosStep1: 'Tap the Share icon at the bottom of Safari',
@@ -434,6 +518,82 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     learnSignInUploadBtn: 'Sign In to Upload',
     learnUploadsUsedLabel: 'uploads used',
     learnUploadLimitReached: 'Upload limit reached (2 / 2 used). Maximum 2 file uploads allowed per account.',
+    learnTabQuiz: 'Quiz',
+    learnGenerateQuizBtn: 'Start Quiz',
+    learnSaveBookmarkBtn: 'Save Note',
+    learnSavedBadge: 'Saved',
+    learnSavedHistoryTitle: 'Saved Notes & Quiz History',
+    learnNoSavedHistory: 'Sign in and save study notes or quiz results to track your progress.',
+    learnSignInToSave: 'Sign in with Google to save notes & quiz scores.',
+    availabilityLabel: 'Weekly Availability',
+    availabilityMorning: 'Morning',
+    availabilityAfternoon: 'Afternoon',
+    availabilityEvening: 'Evening',
+    requestTrialBtn: 'Request Trial',
+    trialRequestTitle: 'Request a Trial Lesson',
+    trialBadge: 'Trial Lesson',
+    trialSlotLabel: 'Preferred Trial Slot',
+    reviewsTitle: 'Parent Reviews',
+    leaveReviewTitle: 'Rate & Review Tutor',
+    submitReviewBtn: 'Submit Review',
+    reviewSubmittedLabel: 'Review submitted',
+    noReviewsYet: 'No parent reviews yet.',
+    attendanceTitle: 'Attendance & Progress Log',
+    logSessionBtn: 'Log Session',
+    confirmSessionBtn: 'Confirm',
+    sessionConfirmedLabel: 'Parent confirmed',
+    awaitingParentConfirm: 'Pending parent confirm',
+    totalHoursLabel: 'Total Logged Hours',
+    estimatedTuitionLabel: 'Estimated Tuition',
+    printReceiptBtn: 'Receipt & Summary',
+    receiptTitle: 'Offline Fee Receipt & Tuition Summary',
+    adminQuotasTab: 'Quotas & Alerts',
+    resetInfoBotBtn: 'Reset Info Bot (1/1)',
+    resetUploadQuotaBtn: 'Reset Uploads (2/2)',
+    quotaResetSuccess: 'User quota reset successfully.',
+    unreadMessagesAlert: 'unread message(s) waiting in MESSAGE ME.',
+    pendingAdminAlert: 'application(s) or match(es) waiting for Admin Review.',
+    approvedMatchAlert: 'Your approved tutoring match(es) are ready in Agreements.',
+    examHubTab: 'Exam Prep',
+    examHubTitle: 'Grade 8 & 12 National Exam Prep Hub',
+    homeworkHintTab: 'Hints',
+    homeworkHintBtn: 'Get Step-by-Step Hints',
+    readAloudBtn: 'Read Aloud',
+    stopReadingBtn: 'Stop Audio',
+    weeklyReportBtn: 'Weekly Report',
+    weeklyReportTitle: 'Weekly Parent Progress Report Card',
+    paymentRefTitle: 'Offline Payment Reference',
+    paymentMethodLabel: 'Payment Method',
+    paymentRefCodeLabel: 'Transaction / Ref Code',
+    submitPaymentRefBtn: 'Submit Reference',
+    verifyPaymentBtn: 'Verify Payment',
+    paymentVerifiedLabel: 'Payment Verified',
+    paymentSubmittedLabel: 'Ref Submitted',
+    promoCodeLabel: 'Referral / Promo Code (Optional)',
+    promoApplyBtn: 'Apply',
+    promoAppliedLabel: 'Discount applied',
+    promoInvalidLabel: 'Code not active or max uses reached',
+    adminAnalyticsTab: 'Analytics & CSV',
+    adminPromosTab: 'Promo Codes',
+    villageMapToggle: 'Village Map',
+    villageMapTitle: 'Tutor Coverage Map by Village',
+    villageMapPrivacy: 'Approximate neighborhood zones only — private home addresses are never shown.',
+    exportCsvBtn: 'Export CSV',
+    studyStreakLabel: 'Day Streak',
+    weeklyGoalLabel: 'Weekly Quiz Goal',
+    flashcardsTab: 'Flashcards',
+    flashcardsBtn: 'Generate Flashcards',
+    lessonPlanTab: 'Lesson Plan',
+    lessonPlanBtn: 'Build Lesson Plan',
+    glossaryHubTab: 'Key Terms',
+    masteryHeatmapTitle: 'Subject Mastery Heatmap',
+    timerWidgetTitle: 'Study & Session Timer',
+    useInSessionLogBtn: 'Use in Session Log',
+    compareTutorsBtn: 'Compare',
+    compareTutorsTitle: 'Side-by-Side Tutor Comparison',
+    compareClearBtn: 'Clear selection',
+    digitalBadgeBtn: 'ID Badge',
+    digitalBadgeTitle: 'Verified Tutor Card',
   },
 
   am: {
@@ -448,7 +608,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     signIn: 'ይግቡ',
     signOut: 'ይውጡ',
     heroTitle: 'በመታወቂያ የተረጋገጡ የቤት አስጠኚዎች በሰፈርዎ።',
-    heroSubtitle: 'KG 1–12ኛ · በብሔራዊ መታወቂያ የተረጋገጠ · በአስተዳዳሪ የጸደቀ',
+    heroSubtitle: 'KG 1–12ኛ · ብሔራዊ መታወቂያ እና ሲቪ የተረጋገጠ · በአስተዳዳሪ የጸደቀ',
     heroPrimaryCta: 'እንደ ወላጅ ያመልክቱ',
     heroSecondaryCta: 'እንደ አስጠኚ ያመልክቱ',
     backToHome: 'ወደ መነሻ ገጽ ተመለስ',
@@ -596,6 +756,10 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     assistantPrompt1: 'በጀሞ ወይም በአየር ጤና የሚገኙ መምህራን እነማን ናቸው?',
     assistantPrompt2: 'አሁን ክፍት የሆኑ የወላጅ ጥያቄዎች እና በጀቶች ምንድን ናቸው?',
     assistantPrompt3: 'ሒሳብ ወይም KG 1–3 የሚያስተምሩ መምህራን እነማን ናቸው?',
+    assistantSignInRequired: 'የመረጃ ቦቱን ለመጠየቅ እባክዎ በGoogle ይግቡ (በአንድ አካውንት 1 ጥያቄ ብቻ ይፈቀዳል)።',
+    assistantSignInBtn: 'ለመጠየቅ ይግቡ',
+    assistantQuestionsUsedLabel: 'ጥያቄ ጥቅም ላይ ውሏል',
+    assistantLimitReached: 'ለመረጃ ቦቱ የተፈቀደልዎትን 1 ጥያቄ ተጠቅመዋል። ለተጨማሪ መረጃ አስተዳዳሪ እንዳላማውን ያነጋግሩ።',
     installAppBtn: 'አፑን ጫን',
     installModalTitle: 'ብርሃን ቲውተርስን እንደ መተግበሪያ ይጫኑ',
     installIosStep1: 'በSafari ታችኛው ክፍል ያለውን የShare አዝራር ይንኩ',
@@ -648,6 +812,82 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     learnSignInUploadBtn: 'ለመጫን ይግቡ',
     learnUploadsUsedLabel: 'ጭነቶች ጥቅም ላይ ውለዋል',
     learnUploadLimitReached: 'የመጫኛ ገደብ ተደርሷል (2 / 2 ጥቅም ላይ ውለዋል)። በአንድ አካውንት ከፍተኛው 2 ፋይሎች ብቻ ይፈቀዳሉ።',
+    learnTabQuiz: 'ፈተና (Quiz)',
+    learnGenerateQuizBtn: 'ፈተና ጀምር',
+    learnSaveBookmarkBtn: 'ማስታወሻ አስቀምጥ',
+    learnSavedBadge: 'ተቀምጧል',
+    learnSavedHistoryTitle: 'የተቀመጡ ማስታወሻዎች እና ውጤቶች',
+    learnNoSavedHistory: 'ማስታወሻዎችን እና የፈተና ውጤቶችን ለማስቀመጥ በGoogle ይግቡ።',
+    learnSignInToSave: 'ማስታወሻ እና ውጤት ለማስቀመጥ በGoogle ይግቡ።',
+    availabilityLabel: 'ሳምንታዊ ዝግጁነት',
+    availabilityMorning: 'ጠዋት',
+    availabilityAfternoon: 'ከሰዓት',
+    availabilityEvening: 'ምሽት',
+    requestTrialBtn: 'የሙከራ ትምህርት',
+    trialRequestTitle: 'የሙከራ ክፍለ ጊዜ ጠይቅ',
+    trialBadge: 'የሙከራ ክፍለ ጊዜ',
+    trialSlotLabel: 'ተመራጭ የሙከራ ሰዓት',
+    reviewsTitle: 'የወላጆች ግምገማ',
+    leaveReviewTitle: 'መምህሩን ይገምግሙ',
+    submitReviewBtn: 'ግምገማ ላክ',
+    reviewSubmittedLabel: 'ግምገማ ተልኳል',
+    noReviewsYet: 'ገና የወላጅ ግምገማ የለም።',
+    attendanceTitle: 'የክፍለ ጊዜ መገኘትና እድገት መዝገብ',
+    logSessionBtn: 'ክፍለ ጊዜ መዝግብ',
+    confirmSessionBtn: 'አረጋግጥ',
+    sessionConfirmedLabel: 'በወላጅ የተረጋገጠ',
+    awaitingParentConfirm: 'የወላጅ ማረጋገጫ በመጠባበቅ ላይ',
+    totalHoursLabel: 'ጠቅላላ የተመዘገቡ ሰዓታት',
+    estimatedTuitionLabel: 'ግምታዊ ክፍያ',
+    printReceiptBtn: 'ደረሰኝ እና ማጠቃለያ',
+    receiptTitle: 'የክፍያ ደረሰኝ እና ወርሃዊ ማጠቃለያ',
+    adminQuotasTab: 'ገደቦች እና ማንቂያዎች',
+    resetInfoBotBtn: 'የመረጃ ቦት ዳግም አስጀምር',
+    resetUploadQuotaBtn: 'የፋይል መጫኛ ዳግም አስጀምር',
+    quotaResetSuccess: 'የተጠቃሚው ገደብ በተሳካ ሁኔታ ተነስቷል።',
+    unreadMessagesAlert: 'ያልተነበቡ መልዕክቶች አሉ።',
+    pendingAdminAlert: 'ማጽደቅ የሚጠብቁ ጥያቄዎች አሉ።',
+    approvedMatchAlert: 'የጸደቁ ስምምነቶችዎ በስምምነቶች ገጽ ላይ ዝግጁ ናቸው።',
+    examHubTab: 'ብሔራዊ ፈተና',
+    examHubTitle: 'የ8ኛ እና 12ኛ ክፍል ብሔራዊ ፈተና ዝግጅት',
+    homeworkHintTab: 'ፍንጮች',
+    homeworkHintBtn: 'በደረጃ ፍንጭ አግኝ',
+    readAloudBtn: 'በድምጽ አንብብ',
+    stopReadingBtn: 'ድምጽ አቁም',
+    weeklyReportBtn: 'ሳምንታዊ ሪፖርት',
+    weeklyReportTitle: 'ሳምንታዊ የወላጅ እድገት ሪፖርት ካርድ',
+    paymentRefTitle: 'የከሲስተም ውጭ ክፍያ ማረጋገጫ ቁጥር',
+    paymentMethodLabel: 'የክፍያ መንገድ',
+    paymentRefCodeLabel: 'የትራንዛክሽን / ማጣቀሻ ቁጥር',
+    submitPaymentRefBtn: 'ማጣቀሻ ላክ',
+    verifyPaymentBtn: 'ክፍያ አረጋግጥ',
+    paymentVerifiedLabel: 'ክፍያ ተረጋግጧል',
+    paymentSubmittedLabel: 'ማጣቀሻ ቀርቧል',
+    promoCodeLabel: 'የሪፈራል / ቅናሽ ኮድ (አማራጭ)',
+    promoApplyBtn: 'ተግብር',
+    promoAppliedLabel: 'ቅናሽ ተተግብሯል',
+    promoInvalidLabel: 'ኮዱ አይሰራም ወይም አልቋል',
+    adminAnalyticsTab: 'ትንታኔ እና CSV',
+    adminPromosTab: 'የቅናሽ ኮዶች',
+    villageMapToggle: 'የሰፈር ካርታ',
+    villageMapTitle: 'የመምህራን ስርጭት ካርታ በሰፈር',
+    villageMapPrivacy: 'አጠቃላይ ሰፈር ብቻ ይታያል — የግል ቤት አድራሻ በፍጹም አይታይም።',
+    exportCsvBtn: 'CSV አውርድ',
+    studyStreakLabel: 'ተከታታይ ቀናት',
+    weeklyGoalLabel: 'ሳምንታዊ የጥናት ግብ',
+    flashcardsTab: 'ፍላሽ ካርዶች',
+    flashcardsBtn: 'ፍላሽ ካርድ ፍጠር',
+    lessonPlanTab: 'የትምህርት እቅድ',
+    lessonPlanBtn: 'የትምህርት እቅድ ፍጠር',
+    glossaryHubTab: 'ቁልፍ ቃላት',
+    masteryHeatmapTitle: 'የትምህርት ብቃት ካርታ',
+    timerWidgetTitle: 'የጥናት ሰዓት መቁጠሪያ',
+    useInSessionLogBtn: 'ወደ ክፍለ-ጊዜ መዝገብ አስገባ',
+    compareTutorsBtn: 'አወዳድር',
+    compareTutorsTitle: 'አስጠኚዎችን ጎን ለጎን አወዳድር',
+    compareClearBtn: 'ምርጫ አጽዳ',
+    digitalBadgeBtn: 'የተረጋገጠ ካርድ',
+    digitalBadgeTitle: 'የተረጋገጠ አስጠኚ ካርድ',
   },
 
   om: {
@@ -662,7 +902,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     signIn: 'Seeni',
     signOut: 'Bahi',
     heroTitle: 'Barsiisota manaa mirkanaa’oo ganda keessanii.',
-    heroSubtitle: 'KG 1–G12 · Waraqaa Eenyummaa mirkanaa’e · Hoggansaan kan mirkanaa’u',
+    heroSubtitle: 'KG 1–G12 · Waraqaa Eenyummaa fi CV mirkanaa’e · Hoggansaan kan mirkanaa’u',
     heroPrimaryCta: 'Akka Maatiitti Iyyadhu',
     heroSecondaryCta: 'Akka Barsiisaatti Iyyadhu',
     backToHome: 'Gara Fuula Duraatti Deebi’i',
@@ -810,6 +1050,10 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     assistantPrompt1: 'Barsiisonni Jemo ykn Ayertena keessa jiran eenyufa’i?',
     assistantPrompt2: 'Gaaffiin maatii fi bajanni amma banaa ta’e maali?',
     assistantPrompt3: 'Barsiisonni Herrega ykn KG 1–3 barsiisan eenyufa’i?',
+    assistantSignInRequired: 'Bootii Odeeffannoo gaafachuuf Google’n seenaa (akkaawuntii tokkotti gaaffii 1 qofa).',
+    assistantSignInBtn: 'Gaafachuuf Seeni',
+    assistantQuestionsUsedLabel: 'gaaffiin fayyadamameera',
+    assistantLimitReached: 'Gaaffii 1 Bootii Odeeffannoo waliin siif eeyyamame fayyadamteetta. Deeggarsa dabalataaf Qindeessaa Endalamaw qunnami.',
     installAppBtn: 'Appii Buufadhu',
     installModalTitle: 'Birhan Tutors Akka Appiitti Fe’i',
     installIosStep1: 'Mallattoo Share jala Safari irra jiru tuqi',
@@ -862,6 +1106,82 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     learnSignInUploadBtn: 'Ol Kaa’uuf Seeni',
     learnUploadsUsedLabel: 'ol kaa’ameera',
     learnUploadLimitReached: 'Daangaan ol kaa’uu guutameera (2 / 2 fayyadamameera). Akkaawuntii tokkotti faayiloota 2 qofatu eeyyamama.',
+    learnTabQuiz: 'Quiz',
+    learnGenerateQuizBtn: 'Quiz Jalqabi',
+    learnSaveBookmarkBtn: 'Yaadannoo Olkaa’i',
+    learnSavedBadge: 'Olkaa’ameera',
+    learnSavedHistoryTitle: 'Yaadannoo fi Bu’aa Quiz',
+    learnNoSavedHistory: 'Yaadannoo fi qabxii quiz olkaa’uuf Google’n seeni.',
+    learnSignInToSave: 'Olkaa’uuf Google’n seeni.',
+    availabilityLabel: 'Yeroo Torbanii Qophaa’aa',
+    availabilityMorning: 'Ganama',
+    availabilityAfternoon: 'Waaree booda',
+    availabilityEvening: 'Galgala',
+    requestTrialBtn: 'Yaalii Gaafadhu',
+    trialRequestTitle: 'Barnoota Yaalii Gaafadhu',
+    trialBadge: 'Yaalii',
+    trialSlotLabel: 'Yeroo Yaalii Filatamaa',
+    reviewsTitle: 'Yaada Maatii',
+    leaveReviewTitle: 'Barsiisaa Madaali',
+    submitReviewBtn: 'Yaada Ergi',
+    reviewSubmittedLabel: 'Yaadni ergameera',
+    noReviewsYet: 'Yaadni maatii ammaaf hin jiru.',
+    attendanceTitle: 'Galmee Argamaa fi Guddinaa',
+    logSessionBtn: 'Sa’aatii Galmeessi',
+    confirmSessionBtn: 'Mirkaneessi',
+    sessionConfirmedLabel: 'Maatiin mirkaneesseera',
+    awaitingParentConfirm: 'Mirkaneessa maatii eegaa jira',
+    totalHoursLabel: 'Sa’aatii Waliigalaa',
+    estimatedTuitionLabel: 'Kaffaltii Tilmaamame',
+    printReceiptBtn: 'Nagahee fi Cuunfaa',
+    receiptTitle: 'Nagahee Kaffaltii fi Cuunfaa Ji’aa',
+    adminQuotasTab: 'Daangaa fi Akeekkachiisa',
+    resetInfoBotBtn: 'Info Bot Haaresi',
+    resetUploadQuotaBtn: 'Olkaa’uu Haaresi',
+    quotaResetSuccess: 'Daangaan fayyadamaa haareffameera.',
+    unreadMessagesAlert: 'ergaan hin dubbifamne jira.',
+    pendingAdminAlert: 'gaaffiin mirkaneessa eegu jira.',
+    approvedMatchAlert: 'Waliigalteen kee mirkanaa’eera.',
+    examHubTab: 'Qormaata',
+    examHubTitle: 'Qophii Qormaata Biyyaalessaa Kutaa 8 fi 12',
+    homeworkHintTab: 'Qajeelfama',
+    homeworkHintBtn: 'Qajeelfama Tartiibaa Argadhu',
+    readAloudBtn: 'Sagaleedhaan Dubbisi',
+    stopReadingBtn: 'Sagalee Dhaabi',
+    weeklyReportBtn: 'Gabaasa Torbanii',
+    weeklyReportTitle: 'Kaardii Gabaasa Guddina Maatii Torbanii',
+    paymentRefTitle: 'Lakkoofsa Mirkaneessa Kaffaltii',
+    paymentMethodLabel: 'Mala Kaffaltii',
+    paymentRefCodeLabel: 'Lakkoofsa Baankii / Ref',
+    submitPaymentRefBtn: 'Lakkoofsa Ergi',
+    verifyPaymentBtn: 'Kaffaltii Mirkaneessi',
+    paymentVerifiedLabel: 'Kaffaltiin Mirkanaa’eera',
+    paymentSubmittedLabel: 'Lakkoofsi Ergameera',
+    promoCodeLabel: 'Koodii Hir’inaa (Dirqama Miti)',
+    promoApplyBtn: 'Hojiirra Oolchi',
+    promoAppliedLabel: 'Hir’inni godhameera',
+    promoInvalidLabel: 'Koodiin hin hojjetu',
+    adminAnalyticsTab: 'Xiinxala fi CSV',
+    adminPromosTab: 'Koodii Hir’inaa',
+    villageMapToggle: 'Kaartaa Gandaa',
+    villageMapTitle: 'Kaartaa Barsiisotaa Gandaan',
+    villageMapPrivacy: 'Naannoo ganda qofa — teessoon manaa dhuunfaa hin mul’atu.',
+    exportCsvBtn: 'CSV Buusi',
+    studyStreakLabel: 'Guyyoota Walitti Fufan',
+    weeklyGoalLabel: 'Galma Torbanii',
+    flashcardsTab: 'Flashcards',
+    flashcardsBtn: 'Flashcards Uumi',
+    lessonPlanTab: 'Karoora Barnootaa',
+    lessonPlanBtn: 'Karoora Barnootaa Qopheessi',
+    glossaryHubTab: 'Jechoota Ijoo',
+    masteryHeatmapTitle: 'Kaartaa Dandeettii',
+    timerWidgetTitle: 'Sa’aatii Qorannoo',
+    useInSessionLogBtn: 'Galmee Keessatti Fayyadami',
+    compareTutorsBtn: 'Walbira Qabi',
+    compareTutorsTitle: 'Barsiisota Walbira Qabi',
+    compareClearBtn: 'Filannoo Haqi',
+    digitalBadgeBtn: 'Kaardii Mirkaneeffame',
+    digitalBadgeTitle: 'Kaardii Barsiisaa Mirkaneeffame',
   },
 
   ti: {
@@ -876,7 +1196,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     signIn: 'እቶ',
     signOut: 'ውጻእ',
     heroTitle: 'ብመንነት ዝተረጋገጹ መምህራን ገዛ ኣብ ከባቢኹም።',
-    heroSubtitle: 'KG 1–G12 · ሃገራዊ መንነት ዝተረጋገጸ · ብኣመሓዳሪ ዝጸደቐ',
+    heroSubtitle: 'KG 1–G12 · ሃገራዊ መንነትን ሲቪን ዝተረጋገጸ · ብኣመሓዳሪ ዝጸደቐ',
     heroPrimaryCta: 'ከም ወላዲ ኣመልክት',
     heroSecondaryCta: 'ከም መምህር ኣመልክት',
     backToHome: 'ናብ መበገሲ ገጽ ተመለስ',
@@ -1024,6 +1344,10 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     assistantPrompt1: 'ኣብ ጀሞ ወይ ኣየር ጤና ዝርከቡ መምህራን መን እዮም?',
     assistantPrompt2: 'ሕጂ ክፉታት ዝኾኑ ጠለባት ወለድን ባጀትን እንታይ እዮም?',
     assistantPrompt3: 'ሒሳብ ወይ KG 1–3 ዝምህሩ መምህራን መን እዮም?',
+    assistantSignInRequired: 'ንቦት ሓበሬታ ንምሕታት በጃኹም ብGoogle እተዉ (ንሓደ ኣካውንት 1 ሕቶ ጥራይ ይፍቀድ)።',
+    assistantSignInBtn: 'ንምሕታት እተው',
+    assistantQuestionsUsedLabel: 'ሕቶ ተጠቒሙ',
+    assistantLimitReached: 'ንቦት ሓበሬታ ዝተፈቐደልኩም 1 ሕቶ ተጠቒምኩም ኣለኹም። ንተወሳኺ ሓገዝ ምስ ኣተሓባባሪ እንዳላማው ተዛረቡ።',
     installAppBtn: 'ኣፕ ጽዓን',
     installModalTitle: 'ብርሃን ቲውተርስ ከም ኣፕ ጽዓን',
     installIosStep1: 'ኣብ ታሕቲ Safari ዘሎ ምልክት Share ጠውቕ',
@@ -1076,6 +1400,82 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     learnSignInUploadBtn: 'ንምጽዓን እተው',
     learnUploadsUsedLabel: 'ጽዕነታት ተጠቒሞም',
     learnUploadLimitReached: 'ገደብ ምጽዓን በጺሑ (2 / 2 ተጠቒሞም)። ንሓደ ኣካውንት ዝለዓለ 2 ፋይላት ጥራይ ይፍቀዱ።',
+    learnTabQuiz: 'ፈተና (Quiz)',
+    learnGenerateQuizBtn: 'ፈተና ጀምር',
+    learnSaveBookmarkBtn: 'መዘከርታ ዓቅብ',
+    learnSavedBadge: 'ተዓቂቡ',
+    learnSavedHistoryTitle: 'ዝተዓቀቡ መዘከርታታትን ውጽኢትን',
+    learnNoSavedHistory: 'ንምዕቃብ ብGoogle እተው።',
+    learnSignInToSave: 'ንምዕቃብ ብGoogle እተው።',
+    availabilityLabel: 'ሰሙናዊ ድሉውነት',
+    availabilityMorning: 'ንግሆ',
+    availabilityAfternoon: 'ድሕሪ ቐትሪ',
+    availabilityEvening: 'ምሸት',
+    requestTrialBtn: 'ፈተነ ሕተት',
+    trialRequestTitle: 'ናይ ፈተነ ትምህርቲ ሕተት',
+    trialBadge: 'ፈተነ',
+    trialSlotLabel: 'ዝተመርጸ ግዜ ፈተነ',
+    reviewsTitle: 'ርኢቶ ወለዲ',
+    leaveReviewTitle: 'መምህር ገምግም',
+    submitReviewBtn: 'ርኢቶ ስደድ',
+    reviewSubmittedLabel: 'ርኢቶ ተሰዲዱ',
+    noReviewsYet: 'ገና ርኢቶ ወለዲ የለን።',
+    attendanceTitle: 'መዝገብ ምርካብን ምዕባለን',
+    logSessionBtn: 'ሰዓት መዝግብ',
+    confirmSessionBtn: 'ኣረጋግጽ',
+    sessionConfirmedLabel: 'ወላዲ ኣረጋጊጹ',
+    awaitingParentConfirm: 'ምርግጋጽ ወላዲ ይጽበ ኣሎ',
+    totalHoursLabel: 'ጠቕላላ ሰዓታት',
+    estimatedTuitionLabel: 'ግምታዊ ክፍሊት',
+    printReceiptBtn: 'ቅብሊትን ጽማቕን',
+    receiptTitle: 'ቅብሊት ክፍሊትን ወርሓዊ ጽማቕን',
+    adminQuotasTab: 'ገደባትን መጠንቀቕታን',
+    resetInfoBotBtn: 'Info Bot ዳግም ጀምር',
+    resetUploadQuotaBtn: 'ጽዕነት ዳግም ጀምር',
+    quotaResetSuccess: 'ገደብ ተጠቃሚ ብዓወት ተጀሚሩ።',
+    unreadMessagesAlert: 'ዘይተነበቡ መልእኽትታት ኣለዉ።',
+    pendingAdminAlert: 'ምጽዳቕ ዝጽበዩ ሕቶታት ኣለዉ።',
+    approvedMatchAlert: 'ዝጸደቑ ስምምዓትካ ድሉዋት እዮም።',
+    examHubTab: 'ሃገራዊ ፈተና',
+    examHubTitle: 'ምድላው ሃገራዊ ፈተና 8ይን 12ይን ክፍሊ',
+    homeworkHintTab: 'ሓጋዚ ሓበሬታ',
+    homeworkHintBtn: 'ብደረጃ ሓበሬታ ርኸብ',
+    readAloudBtn: 'ብድምጺ ኣንብብ',
+    stopReadingBtn: 'ድምጺ ኣቋርጽ',
+    weeklyReportBtn: 'ሰሙናዊ ጸብጻብ',
+    weeklyReportTitle: 'ሰሙናዊ ካርድ ጸብጻብ ምዕባለ ወላዲ',
+    paymentRefTitle: 'መወከሲ ቁጽሪ ክፍሊት',
+    paymentMethodLabel: 'መገዲ ክፍሊት',
+    paymentRefCodeLabel: 'ቁጽሪ መወከሲ / Ref',
+    submitPaymentRefBtn: 'መወከሲ ስደድ',
+    verifyPaymentBtn: 'ክፍሊት ኣረጋግጽ',
+    paymentVerifiedLabel: 'ክፍሊት ተረጋጊጹ',
+    paymentSubmittedLabel: 'መወከሲ ቀሪቡ',
+    promoCodeLabel: 'ኮድ ቅናሽ (ኣማራጺ)',
+    promoApplyBtn: 'ተግብር',
+    promoAppliedLabel: 'ቅናሽ ተተግቢሩ',
+    promoInvalidLabel: 'ኮድ ኣይሰርሕን',
+    adminAnalyticsTab: 'ትንታነን CSVን',
+    adminPromosTab: 'ኮዳት ቅናሽ',
+    villageMapToggle: 'ካርታ ሰፈር',
+    villageMapTitle: 'ካርታ መምህራን ብሰፈር',
+    villageMapPrivacy: 'ኣጠቓላሊ ሰፈር ጥራይ — ኣድራሻ ገዛ ኣይርአን።',
+    exportCsvBtn: 'CSV ኣውርድ',
+    studyStreakLabel: 'ተኸታተልቲ መዓልታት',
+    weeklyGoalLabel: 'ሰሙናዊ ዕላማ',
+    flashcardsTab: 'ፍላሽ ካርድ',
+    flashcardsBtn: 'ፍላሽ ካርድ ፍጠር',
+    lessonPlanTab: 'መደብ ትምህርቲ',
+    lessonPlanBtn: 'መደብ ትምህርቲ ኣዳሉ',
+    glossaryHubTab: 'ቀንዲ ቃላት',
+    masteryHeatmapTitle: 'ካርታ ብቕዓት ትምህርቲ',
+    timerWidgetTitle: 'መቝጸሪ ግዜ መጽናዕቲ',
+    useInSessionLogBtn: 'ኣብ መዝገብ ተጠቐም',
+    compareTutorsBtn: 'ኣወዳድር',
+    compareTutorsTitle: 'መምህራን ጎኒ ንጎኒ ኣወዳድር',
+    compareClearBtn: 'ምርጫ ኣጽሪ',
+    digitalBadgeBtn: 'ዝተረጋገጸ ካርድ',
+    digitalBadgeTitle: 'ዝተረጋገጸ ካርድ መምህር',
   },
 };
 
