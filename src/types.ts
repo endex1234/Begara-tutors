@@ -33,34 +33,265 @@ export const SUBJECT_OPTIONS = [
   'Biology',
   'ICT & Coding',
   'Social Studies & History',
+  'Geography',
+  'Civics & Ethical Education',
+  'Economics',
+  'Business & Accounting',
   'Homework Support',
+  'Drawing & Art',
+  'Music',
+  'Physical Education',
+  'Special Needs Support',
+  'Other',
+] as const;
+
+export type TutoringMode = 'home' | 'online' | 'both';
+
+export const ETHIOPIAN_CITIES = [
+  'Addis Ababa',
+  'Sheger City',
+  'Adama (Nazret)',
+  'Bahir Dar',
+  'Hawassa',
+  'Mekelle',
+  'Dire Dawa',
+  'Gondar',
+  'Jimma',
+  'Dessie',
+  'Bishoftu (Debre Zeit)',
+  'Shashamane',
+  'Harar',
+  'Arba Minch',
+  'Hosaena',
+  'Wolaita Sodo',
+  'Dilla',
+  'Assosa',
+  'Gambela',
+  'Jigjiga',
+  'Semera',
+  'Logia',
+  'Nekemte',
+  'Debre Birhan',
+  'Debre Markos',
+  'Axum',
+  'Adigrat',
+  'Shire (Endaselassie)',
+  'Adwa',
+  'Wukro',
+  'Alamata',
+  'Kombolcha',
+  'Woldia',
+  'Lalibela',
+  'Debre Tabor',
+  'Injibara',
+  'Finote Selam',
+  'Dangila',
+  'Ambo',
+  'Sebeta',
+  'Burayu',
+  'Gelan',
+  'Dukem',
+  'Sululta',
+  'Legetafo',
+  'Sendafa',
+  'Mojo',
+  'Batu (Ziway)',
+  'Meki',
+  'Asella',
+  'Bale Robe',
+  'Goba',
+  'Dodola',
+  'Chiro',
+  'Gelemso',
+  'Awash',
+  'Fiche',
+  'Waliso',
+  'Wolkite',
+  'Butajira',
+  'Worabe',
+  'Durame',
+  'Halaba Kulito',
+  'Yirgalem',
+  'Bule Hora',
+  'Yabello',
+  'Moyale',
+  'Negele Borana',
+  'Metu',
+  'Bedele',
+  'Ghimbi',
+  'Dembi Dolo',
+  'Shambu',
+  'Bonga',
+  'Mizan Aman',
+  'Tepi',
+  'Jinka',
+  'Sawla',
+  'Gode',
+  'Kebri Dehar',
+  'Degehabur',
+  'Other',
+] as const;
+
+export const QUALIFICATION_OPTIONS = [
+  'B.Sc. Degree',
+  'B.Ed. Degree',
+  'B.A. Degree',
+  'M.Sc. / M.Ed. / M.A.',
+  'Ph.D.',
+  'Diploma / TVET',
+  'University Student',
+  'Certified KG Specialist',
 ] as const;
 
 export const VILLAGE_SUGGESTIONS = [
+  // Addis Ababa — Nifas Silk-Lafto & Jemo Area
   'Jemo',
-  'Ayertena',
-  'Kara',
-  'Garment',
-  'Furi',
+  'Jemo 1',
+  'Jemo 2',
+  'Jemo 3',
+  'Jemo Michael',
   'Lebu',
   'Lafto',
   'Mekanisa',
+  'Bisrate Gebriel',
+  'Sarbet',
+  'Gofa',
+  'Gofa Gabriel',
+  'Gofa Mebrat Hayl',
+  'Kera',
+  'Gotera',
+  'Saris',
+  'Saris Abo',
+  'Garment',
+  'Kality',
+  'Akaki Kality',
+  'Tulu Dimtu',
+  'Koye Feche',
+  'Gelan Condominium',
+  'Furi',
+  'Hana Mariam',
+  // Addis Ababa — Bole & Lemi Kura
+  'Bole',
+  'Bole Medhanialem',
+  'Bole Michael',
+  'Bole Bulbula',
+  'Bole Arabsa',
+  'Bole Rwanda',
+  'Bole Atlas',
+  'Gerji',
+  'Gerji Mebrat Hayl',
+  'Imperial',
+  'Jackros',
+  'Goro',
+  'CMC',
+  'Summit',
+  'Summit Safari',
+  'Figa',
+  'Ayat',
+  'Ayat Condominium',
+  'Tafo',
+  'Kara',
+  'Yeka Abado',
+  'Hayat',
+  'Salite Mihret',
+  'Gurd Shola',
+  'Megenagna',
+  'Kotebe',
+  'Signal',
+  'Shola',
+  'Lamberet',
+  'Wesen',
+  'Ferensay Legasion',
+  // Addis Ababa — Kirkos, Arada, Lideta, Kolfe, Gulele
+  'Kazanchis',
+  'Bambis',
+  'Urael',
+  'Olympia',
+  'Meskel Square',
+  'Mexico',
+  'Stadium',
+  'Lideta',
+  'Torhailoch',
+  'Balcha Hospital',
+  'Piassa',
+  'Arada',
+  'Arat Kilo',
+  'Amist Kilo',
+  'Sidist Kilo',
+  'Shiro Meda',
+  'Gulele',
+  'Addisu Gebeya',
+  'Kechene',
+  'Entoto',
+  'Semen Mazegaja',
+  'Tekle Haimanot',
+  'Merkato',
+  'Autobus Tera',
+  'Atena Tera',
+  'Kolfe',
   'Betel',
   'Alem Bank',
-  'Sarbet',
-  'Bole Bulbula',
-  'CMC',
-  'Ayat',
-  'Yeka Abado',
-  'Kazanchis',
-  'Piassa',
-  'Gerji',
-  'Kirkos',
-  'Lideta',
-  'Bahir Dar — Kebele 14',
-  'Hawassa — Tabor',
-  'Mekelle — Hawelti',
+  'Ayertena',
+  'Zenebework',
+  '18 Mazoria',
+  'Wingate',
+  'Asko',
+  'Lomi Meda',
+  'Weyira',
+  'Kara Kore',
+  // Sheger City & Surrounding Towns
+  'Sebeta — Alem Gena',
+  'Burayu — Ashewa Meda',
+  'Burayu — Gefersa',
+  'Sululta Town',
+  'Lega Tafo',
+  'Sendafa',
+  'Dukem',
+  'Gelan',
+  // Regional Cities — Major Areas
   'Adama — Franko',
+  'Adama — Bole',
+  'Adama — Posta Bet',
+  'Adama — Geda',
+  'Bahir Dar — Kebele 14',
+  'Bahir Dar — Poly',
+  'Bahir Dar — Belay Zeleke',
+  'Hawassa — Tabor',
+  'Hawassa — Piassa',
+  'Hawassa — Dato',
+  'Hawassa — Atote',
+  'Mekelle — Hawelti',
+  'Mekelle — Adi Haki',
+  'Mekelle — Ayder',
+  'Dire Dawa — Kezira',
+  'Dire Dawa — Sabian',
+  'Dire Dawa — Gende Kore',
+  'Gondar — Piassa',
+  'Gondar — Maraki',
+  'Gondar — Azezo',
+  'Jimma — Merkato',
+  'Jimma — Kochi',
+  'Jimma — Bosa',
+  'Dessie — Piassa',
+  'Dessie — Buanbua Wuha',
+  'Bishoftu — Kuriftu',
+  'Bishoftu — Babogaya',
+  'Shashamane — Arada',
+  'Harar — Jugol',
+  'Arba Minch — Sikela',
+  'Arba Minch — Secha',
+  'Wolaita Sodo — Merkato',
+  'Hosaena — Sech Duna',
+  'Dilla — Stadium',
+  'Nekemte — Bake Jama',
+  'Debre Birhan — Tebasie',
+  'Debre Markos — Menkorer',
+  'Axum — Hawelti',
+  'Adigrat — Center',
+  'Jigjiga — Kebele 04',
+  'Assosa — Center',
+  'Gambela — Baro',
+  'Semera — University Area',
 ] as const;
 
 export const WEEK_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
@@ -195,6 +426,20 @@ export interface TutorProfile {
   samplePhotoUrl?: string;
   profilePhotoDataUrl?: string;
   weeklyAvailability?: string[];
+  demoVideoUrl?: string;
+  handwritingSampleDataUrl?: string;
+  tutoringMode?: TutoringMode;
+  university?: string;
+  qualification?: string;
+}
+
+export interface AdminMember {
+  uid: string;
+  email: string;
+  displayName?: string;
+  role?: 'super_admin' | 'admin';
+  addedByEmail?: string;
+  createdAt?: unknown;
 }
 
 export interface PrivateDocument {
@@ -250,6 +495,10 @@ export interface MatchAgreement {
   paymentStatus?: PaymentStatus;
   promoCode?: string;
   discountEtb?: number;
+  classMeetingUrl?: string;
+  classDays?: string[];
+  classTime?: string;
+  classScheduleNote?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -291,6 +540,7 @@ export type StudyMode =
   | 'hint'
   | 'flashcards'
   | 'lesson_plan'
+  | 'diagnostic'
   | 'qa'
   | 'exam';
 
@@ -298,6 +548,24 @@ export interface FlashcardItem {
   front: string;
   back: string;
   hint: string;
+}
+
+export interface RoadmapWeek {
+  week: number;
+  focus: string;
+  goal: string;
+  practice: string;
+}
+
+export interface BudgetDraft {
+  hourlyMin: number;
+  hourlyMax: number;
+  daysPerWeek: number;
+  hoursPerLesson: number;
+  childrenCount: number;
+  monthlyTotalEtb: number;
+  scheduleSummary: string;
+  note: string;
 }
 
 export interface StudyMaterial {
@@ -314,6 +582,125 @@ export interface StudyMaterial {
   fileDataUrl: string;
   hasFile: boolean;
   published: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type OnlineSubjectCategory =
+  | 'Mathematics'
+  | 'Physics'
+  | 'Chemistry'
+  | 'Biology'
+  | 'English'
+  | 'Other';
+
+export interface StudentProfile {
+  id: string;
+  ownerId: string;
+  fullName: string;
+  gradeLevel: GradeLevel;
+  schoolName: string;
+  preferredLanguage: Language;
+  email: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CourseEnrollment {
+  id: string;
+  ownerId: string;
+  courseId: string;
+  gradeLevel: GradeLevel;
+  subject: string;
+  completedLessonIds: string[];
+  bestQuizScore: number;
+  quizAttempts: number;
+  progressPercent: number;
+  enrolledAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface OnlineLessonSlide {
+  headingEn: string;
+  headingAm: string;
+  bodyEn: string;
+  bodyAm: string;
+  formula?: string;
+}
+
+export interface OnlineLesson {
+  id: string;
+  titleEn: string;
+  titleAm: string;
+  durationMin: number;
+  summaryEn: string;
+  summaryAm: string;
+  videoUrl?: string;
+  slides: OnlineLessonSlide[];
+}
+
+export interface OnlineQuizItem {
+  questionEn: string;
+  questionAm: string;
+  optionsEn: string[];
+  optionsAm: string[];
+  correctIndex: number;
+  explanationEn: string;
+  explanationAm: string;
+}
+
+export interface OnlinePracticeItem {
+  problemEn: string;
+  problemAm: string;
+  solutionEn: string;
+  solutionAm: string;
+}
+
+export interface OnlineCourse {
+  id: string;
+  gradeLevel: GradeLevel;
+  gradeNum: number;
+  category: OnlineSubjectCategory;
+  subject: string;
+  subjectAm: string;
+  titleEn: string;
+  titleAm: string;
+  descriptionEn: string;
+  descriptionAm: string;
+  instructor: string;
+  totalMinutes: number;
+  levelLabelEn: string;
+  levelLabelAm: string;
+  pdfSummaryPointsEn: string[];
+  pdfSummaryPointsAm: string[];
+  keyFormulas: string[];
+  lessons: OnlineLesson[];
+  quiz: OnlineQuizItem[];
+  practice: OnlinePracticeItem[];
+  ownerId?: string;
+  published?: boolean;
+  isCustom?: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type ExamTrack = 'G6_MINISTRY' | 'G8_MINISTRY' | 'G12_NATURAL' | 'G12_SOCIAL';
+
+export interface ExamStudyTask {
+  id: string;
+  day: WeekDay;
+  subject: string;
+  topic: string;
+  done: boolean;
+}
+
+export interface ExamPlan {
+  id: string;
+  ownerId: string;
+  track: ExamTrack;
+  targetDate: string;
+  dailyHours: number;
+  tasks: ExamStudyTask[];
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -339,6 +726,9 @@ export const SAMPLE_TUTOR: TutorProfile = {
   status: 'approved',
   isSample: true,
   samplePhotoUrl: '/assets/aistudio/image_ef19fdb2.jpg',
+  tutoringMode: 'both',
+  university: 'Hawassa University',
+  qualification: 'B.Sc. Degree',
   weeklyAvailability: [
     'Mon_afternoon',
     'Tue_afternoon',

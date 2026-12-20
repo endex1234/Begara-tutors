@@ -10,7 +10,9 @@ import {
   Pencil,
   Printer,
   Receipt,
+  Send,
   ShieldAlert,
+  ShieldCheck,
   Star,
   Wallet,
 } from 'lucide-react';
@@ -29,9 +31,16 @@ import type {
   TutorProfile,
   TutorReview,
 } from '../types';
-import { fetchAndDownloadPrivateFile } from '../utils/fileUpload';
+import {
+  fetchAndDownloadPrivateFile,
+  processHandwritingSampleUpload,
+} from '../utils/fileUpload';
+import { isSafeHttpsUrl } from '../utils/tutorMatcher';
 import { SessionLogPanel } from './SessionLogPanel';
+import { ClassTimetablePanel } from './ClassTimetablePanel';
 import { ReceiptModal } from './ReceiptModal';
+import { ReminderCardModal } from './ReminderCardModal';
+import { SafetyGuaranteeModal } from './SafetyGuaranteeModal';
 import { WeeklyReportModal } from './WeeklyReportModal';
 import { formatSlotLabel, TutorAvailabilityGrid } from './TutorAvailabilityGrid';
 
@@ -71,11 +80,15 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
   const [printableMatch, setPrintableMatch] = useState<MatchAgreement | null>(null);
   const [receiptMatch, setReceiptMatch] = useState<MatchAgreement | null>(null);
   const [reportMatch, setReportMatch] = useState<MatchAgreement | null>(null);
+  const [reminderMatch, setReminderMatch] = useState<MatchAgreement | null>(null);
+  const [safetyMatch, setSafetyMatch] = useState<MatchAgreement | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [downloadMsg, setDownloadMsg] = useState<{ type: 'error' | 'info'; text: string } | null>(null);
   const [editingBioId, setEditingBioId] = useState<string | null>(null);
   const [bioDraft, setBioDraft] = useState('');
   const [availDraft, setAvailDraft] = useState<string[]>([]);
+  const [demoUrlDraft, setDemoUrlDraft] = useState('');
+  const [sampleDraft, setSampleDraft] = useState('');
   const [savingBio, setSavingBio] = useState(false);
 
   const [reviewMatchId, setReviewMatchId] = useState<string | null>(null);
@@ -94,6 +107,8 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
     setEditingBioId(tut.id);
     setBioDraft(tut.bio || '');
     setAvailDraft(tut.weeklyAvailability || []);
+    setDemoUrlDraft(tut.demoVideoUrl || '');
+    setSampleDraft(tut.handwritingSampleDataUrl || '');
     setDownloadMsg(null);
   };
 
@@ -103,12 +118,19 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
       setDownloadMsg({ type: 'error', text: t.bioLengthError });
       return;
     }
+    const trimmedDemo = demoUrlDraft.trim();
+    if (trimmedDemo && !isSafeHttpsUrl(trimmedDemo)) {
+      setDownloadMsg({ type: 'error', text: 'Demo lesson URL must start with https://' });
+      return;
+    }
     setSavingBio(true);
     setDownloadMsg(null);
     try {
       await updateDoc(doc(db, 'tutors', tut.id), {
         bio: trimmed,
         weeklyAvailability: availDraft.slice(0, 21),
+        demoVideoUrl: trimmedDemo.slice(0, 300),
+        handwritingSampleDataUrl: sampleDraft,
         updatedAt: serverTimestamp(),
       });
       setEditingBioId(null);
@@ -222,14 +244,14 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
   };
 
   return (
-    <section id="agreements" className="py-10 lg:py-14 bg-[#F8FAFC] border-b border-slate-200">
+    <section id="agreements" className="py-10 lg:py-14 bg-[#F8FAFC] dark:bg-[#0B1120] border-b border-slate-200 dark:border-slate-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {onBack && (
-          <div className="pb-6 mb-6 border-b border-slate-200/80">
+          <div className="pb-6 mb-6 border-b border-slate-200/80 dark:border-slate-800/80">
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors"
+              className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>{t.backToHome}</span>
@@ -239,10 +261,10 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
 
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
           <div className="space-y-2">
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 tracking-tight text-balance">
               {t.agreementsTitle}
             </h2>
-            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">{t.agreementsSubtitle}</p>
+            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">{t.agreementsSubtitle}</p>
           </div>
 
           {user && onOpenChat && (
@@ -256,7 +278,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                   userRole: myTutorProfiles.length > 0 && myParentRequests.length === 0 ? 'tutor' : 'parent',
                 })
               }
-              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors self-start shrink-0"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors self-start shrink-0"
             >
               <MessageSquare className="w-4 h-4" />
               <span>{t.chatCoordinatorSupportTitle}</span>
@@ -265,12 +287,12 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
         </div>
 
         {!user ? (
-          <div className="p-6 bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-4">
-            <p className="text-sm text-slate-700">{t.signInRequiredBanner}</p>
+          <div className="p-6 bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-4">
+            <p className="text-sm text-slate-700 dark:text-slate-300">{t.signInRequiredBanner}</p>
             <button
               type="button"
               onClick={onSignIn}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors"
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors"
             >
               {t.signIn}
             </button>
@@ -281,14 +303,14 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
               <div
                 className={`p-3.5 rounded-xl border flex items-start gap-2.5 text-xs ${
                   downloadMsg.type === 'error'
-                    ? 'bg-red-50 border-red-200 text-red-900'
-                    : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                    ? 'bg-red-50 dark:bg-red-950/45 border-red-200 dark:border-red-900/70 text-red-900 dark:text-red-200'
+                    : 'bg-blue-50 dark:bg-blue-950/45 border-blue-200 dark:border-blue-800/80 text-blue-950 dark:text-blue-100'
                 }`}
               >
                 {downloadMsg.type === 'error' ? (
                   <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                 ) : (
-                  <CheckCircle2 className="w-4 h-4 text-[#0F766E] shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400 shrink-0 mt-0.5" />
                 )}
                 <span>{downloadMsg.text}</span>
               </div>
@@ -296,27 +318,27 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
 
             {/* My Submitted Profiles Summary */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
+              <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-display text-sm font-bold text-slate-900">
+                  <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                     My Parent Tutoring Needs{' '}
-                    <span className="font-mono-nums text-slate-500 font-medium">
+                    <span className="font-mono-nums text-slate-500 dark:text-slate-400 font-medium">
                       ({myParentRequests.length})
                     </span>
                   </h3>
-                  <span className="text-[11px] font-medium text-slate-500">{t.maxFileSizeBadge}</span>
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{t.maxFileSizeBadge}</span>
                 </div>
                 {myParentRequests.length === 0 ? (
-                  <p className="text-xs text-slate-500">No parent requests submitted yet.</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">No parent requests submitted yet.</p>
                 ) : (
-                  <div className="divide-y divide-slate-100">
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
                     {myParentRequests.map((req) => (
                       <div key={req.id} className="py-3.5 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-900 truncate">
+                          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                             {req.studentName} · {formatGradeLabel(req.gradeLevel, lang)}
                           </p>
-                          <p className="text-xs text-slate-600 mt-0.5">
+                          <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                             {req.village} ·{' '}
                             <span className="font-mono-nums">
                               {req.budgetMin}–{req.budgetMax} {t.perHour}
@@ -326,7 +348,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                         <div className="flex items-center gap-2 shrink-0">
                           <span
                             className={`text-xs font-semibold whitespace-nowrap ${
-                              req.nationalIdVerified ? 'text-[#0F766E]' : 'text-amber-700'
+                              req.nationalIdVerified ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-amber-700 dark:text-amber-400'
                             }`}
                           >
                             {req.nationalIdVerified ? t.verifiedId : t.statusPendingReview}
@@ -336,7 +358,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                               type="button"
                               disabled={downloadingKey === `${req.id}_nationalId`}
                               onClick={() => handleOwnFileDownload(req.id, 'nationalId')}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-lg hover:bg-slate-100 disabled:opacity-50 transition-colors"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors"
                             >
                               <Download className="w-3 h-3" />
                               <span>{t.downloadIdBtn}</span>
@@ -349,20 +371,20 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                 )}
               </div>
 
-              <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
+              <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-display text-sm font-bold text-slate-900">
+                  <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                     My Tutor Applications{' '}
-                    <span className="font-mono-nums text-slate-500 font-medium">
+                    <span className="font-mono-nums text-slate-500 dark:text-slate-400 font-medium">
                       ({myTutorProfiles.length})
                     </span>
                   </h3>
-                  <span className="text-[11px] font-medium text-slate-500">{t.maxFileSizeBadge}</span>
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{t.maxFileSizeBadge}</span>
                 </div>
                 {myTutorProfiles.length === 0 ? (
-                  <p className="text-xs text-slate-500">No tutor applications submitted yet.</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">No tutor applications submitted yet.</p>
                 ) : (
-                  <div className="divide-y divide-slate-100">
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
                     {myTutorProfiles.map((tut) => (
                       <div key={tut.id} className="py-3.5 first:pt-0 last:pb-0 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -371,22 +393,22 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                               <img
                                 src={tut.profilePhotoDataUrl}
                                 alt={tut.fullName}
-                                className="w-11 h-11 rounded-xl object-cover object-top ring-1 ring-slate-200 shrink-0"
+                                className="w-11 h-11 rounded-xl object-cover object-top ring-1 ring-slate-200 dark:ring-slate-700 shrink-0"
                               />
                             ) : (
-                              <div className="w-11 h-11 rounded-xl bg-slate-100 ring-1 ring-slate-200 flex items-center justify-center text-xs font-bold text-slate-700 shrink-0">
+                              <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 ring-1 ring-slate-200 dark:ring-slate-700 flex items-center justify-center text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0">
                                 {tut.fullName.slice(0, 2).toUpperCase()}
                               </div>
                             )}
                             <div className="min-w-0">
-                              <p className="text-sm font-semibold text-slate-900 truncate">{tut.fullName}</p>
-                              <p className="text-xs text-slate-600 mt-0.5">
+                              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{tut.fullName}</p>
+                              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                                 {tut.villagesCovered.slice(0, 2).join(', ')} ·{' '}
                                 <span className="font-mono-nums">
                                   {tut.hourlyRateMin}–{tut.hourlyRateMax} {t.perHour}
                                 </span>
                               </p>
-                              <p className="text-xs text-slate-500 truncate mt-0.5">
+                              <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
                                 {tut.languagesSpoken.join(' · ')}
                               </p>
                             </div>
@@ -394,7 +416,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
                             <span
                               className={`text-xs font-semibold whitespace-nowrap ${
-                                tut.status === 'approved' ? 'text-[#0F766E]' : 'text-amber-700'
+                                tut.status === 'approved' ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-amber-700 dark:text-amber-400'
                               }`}
                             >
                               {tut.status === 'approved' ? t.statusApproved : t.statusPendingReview}
@@ -402,7 +424,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                             <button
                               type="button"
                               onClick={() => handleStartEditBio(tut)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition-colors"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/45 border border-blue-200 dark:border-blue-800/80 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
                             >
                               <Pencil className="w-3 h-3" />
                               <span>{t.editBioBtn}</span>
@@ -412,7 +434,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                 type="button"
                                 disabled={downloadingKey === `${tut.id}_nationalId`}
                                 onClick={() => handleOwnFileDownload(tut.id, 'nationalId')}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-lg hover:bg-slate-100 disabled:opacity-50 transition-colors"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors"
                               >
                                 <Download className="w-3 h-3" />
                                 <span>{t.downloadIdBtn}</span>
@@ -423,7 +445,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                 type="button"
                                 disabled={downloadingKey === `${tut.id}_cv`}
                                 onClick={() => handleOwnFileDownload(tut.id, 'cv')}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-lg hover:bg-slate-100 disabled:opacity-50 transition-colors"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors"
                               >
                                 <Download className="w-3 h-3" />
                                 <span>{t.downloadCvBtn}</span>
@@ -433,17 +455,17 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                         </div>
 
                         {editingBioId === tut.id ? (
-                          <div className="p-3 bg-[#F8FAFC] border border-slate-200 rounded-xl space-y-3">
+                          <div className="p-3 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-xl space-y-3">
                             <textarea
                               rows={3}
                               minLength={10}
                               maxLength={800}
                               value={bioDraft}
                               onChange={(e) => setBioDraft(e.target.value)}
-                              className="w-full px-3 py-2 text-xs text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                              className="w-full px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8]"
                             />
                             <div className="space-y-1.5">
-                              <span className="text-[11px] font-semibold text-slate-600 block">
+                              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block">
                                 {t.availabilityLabel}
                               </span>
                               <TutorAvailabilityGrid
@@ -453,15 +475,72 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                 compact
                               />
                             </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                              <label className="block">
+                                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                                  Demo Lesson URL (https://)
+                                </span>
+                                <input
+                                  type="url"
+                                  maxLength={300}
+                                  value={demoUrlDraft}
+                                  onChange={(e) => setDemoUrlDraft(e.target.value)}
+                                  placeholder="https://youtube.com/..."
+                                  className="mt-1 w-full px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg"
+                                />
+                              </label>
+                              <div className="space-y-1">
+                                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 block">
+                                  Handwriting / Notes Sample
+                                </span>
+                                <div className="flex items-center gap-2">
+                                  <label className="flex-1 text-center px-2.5 py-1.5 text-[11px] font-semibold border border-dashed border-slate-300 dark:border-slate-700 rounded-lg bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 cursor-pointer hover:border-[#1D4ED8]">
+                                    {sampleDraft ? 'Replace Sample' : 'Upload Sample'}
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      className="hidden"
+                                      onChange={async (e) => {
+                                        const file = e.target.files?.[0];
+                                        e.target.value = '';
+                                        if (!file) return;
+                                        try {
+                                          const processed = await processHandwritingSampleUpload(file);
+                                          setSampleDraft(processed.dataUrl);
+                                          setDownloadMsg(null);
+                                        } catch (err) {
+                                          setDownloadMsg({
+                                            type: 'error',
+                                            text:
+                                              err instanceof Error
+                                                ? err.message
+                                                : 'Could not load handwriting sample.',
+                                          });
+                                        }
+                                      }}
+                                    />
+                                  </label>
+                                  {sampleDraft && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setSampleDraft('')}
+                                      className="px-2 py-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 rounded-lg"
+                                    >
+                                      Remove
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] text-slate-500 font-mono-nums">
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-nums">
                                 {bioDraft.trim().length}/800
                               </span>
                               <div className="flex items-center gap-2">
                                 <button
                                   type="button"
                                   onClick={() => setEditingBioId(null)}
-                                  className="px-3 py-1 text-[11px] font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-100"
+                                  className="px-3 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-400 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
                                 >
                                   {t.chatCancelBtn}
                                 </button>
@@ -469,7 +548,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                   type="button"
                                   disabled={savingBio}
                                   onClick={() => handleSaveBio(tut)}
-                                  className="px-3 py-1 text-[11px] font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] disabled:opacity-50"
+                                  className="px-3 py-1 text-[11px] font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF] disabled:opacity-50"
                                 >
                                   {savingBio ? t.submitting : t.saveBioBtn}
                                 </button>
@@ -477,7 +556,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                             </div>
                           </div>
                         ) : (
-                          <p className="text-xs text-slate-600 leading-relaxed pl-14">
+                          <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed pl-14">
                             {tut.bio}
                           </p>
                         )}
@@ -490,14 +569,14 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
 
             {/* Match Agreements */}
             <div>
-              <h3 className="font-display text-base font-bold text-slate-900 mb-4">
+              <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 mb-4">
                 Match Agreements{' '}
-                <span className="font-mono-nums text-slate-500 font-medium">
+                <span className="font-mono-nums text-slate-500 dark:text-slate-400 font-medium">
                   ({myMatches.length})
                 </span>
               </h3>
               {myMatches.length === 0 ? (
-                <div className="p-10 bg-white border border-slate-200/90 rounded-2xl text-center text-sm text-slate-600 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <div className="p-10 bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl text-center text-sm text-slate-600 dark:text-slate-400 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                   {t.emptyStateMatches}
                 </div>
               ) : (
@@ -512,22 +591,22 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                     return (
                       <div
                         key={match.id}
-                        className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4"
+                        className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4"
                       >
                         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                           <div className="space-y-1.5">
-                            <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-900">
+                            <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
                               <span>{match.parentDisplayName} ({match.studentName})</span>
-                              <span aria-hidden="true" className="text-slate-400">↔</span>
+                              <span aria-hidden="true" className="text-slate-400 dark:text-slate-500">↔</span>
                               <span>{match.tutorDisplayName}</span>
                               {match.isTrial && (
-                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70">
                                   {t.trialBadge}
                                   {match.trialSlot ? ` · ${formatSlotLabel(match.trialSlot, t)}` : ''}
                                 </span>
                               )}
                               {match.promoCode && (
-                                <span className="text-[11px] font-mono-nums font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-[#0F766E] border border-emerald-200">
+                                <span className="text-[11px] font-mono-nums font-semibold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/45 text-[#1D4ED8] dark:text-blue-400 border border-blue-200 dark:border-blue-800/80">
                                   {match.promoCode}
                                   {match.discountEtb ? ` (-${match.discountEtb} ETB)` : ''}
                                 </span>
@@ -536,8 +615,8 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                 <span
                                   className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
                                     match.paymentStatus === 'verified'
-                                      ? 'bg-emerald-50 text-[#0F766E] border-emerald-200'
-                                      : 'bg-sky-50 text-sky-800 border-sky-200'
+                                      ? 'bg-blue-50 dark:bg-blue-950/45 text-[#1D4ED8] dark:text-blue-400 border-blue-200 dark:border-blue-800/80'
+                                      : 'bg-sky-50 dark:bg-sky-950/45 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800/70'
                                   }`}
                                 >
                                   {match.paymentStatus === 'verified'
@@ -546,16 +625,16 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                 </span>
                               )}
                             </div>
-                            <div className="text-xs text-slate-600 flex flex-wrap gap-x-2 gap-y-1">
+                            <div className="text-xs text-slate-600 dark:text-slate-400 flex flex-wrap gap-x-2 gap-y-1">
                               <span>{formatGradeLabel(match.gradeLevel, lang)}</span>
                               <span aria-hidden="true" className="text-slate-300">·</span>
                               <span>{match.village}</span>
                               <span aria-hidden="true" className="text-slate-300">·</span>
-                              <span className="font-mono-nums font-semibold text-[#0F766E]">
+                              <span className="font-mono-nums font-semibold text-[#1D4ED8] dark:text-blue-400">
                                 {match.agreedHourlyRate} {t.perHour}
                               </span>
                             </div>
-                            <div className="text-xs text-slate-500 flex flex-wrap gap-x-3 gap-y-1">
+                            <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-3 gap-y-1">
                               <span>Parent ID: {match.parentHasId ? 'Submitted' : 'Missing'}</span>
                               <span aria-hidden="true" className="text-slate-300">·</span>
                               <span>Tutor ID: {match.tutorHasId ? 'Submitted' : 'Missing'}</span>
@@ -563,32 +642,32 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                               <span>Tutor CV: {match.tutorHasCv ? 'Submitted' : 'Missing'}</span>
                             </div>
                             {match.paymentReference && match.paymentMethod && match.paymentMethod !== 'none' && (
-                              <p className="text-xs text-slate-600">
+                              <p className="text-xs text-slate-600 dark:text-slate-400">
                                 {t.paymentRefCodeLabel}:{' '}
-                                <span className="font-mono-nums font-semibold text-slate-900">
+                                <span className="font-mono-nums font-semibold text-slate-900 dark:text-slate-100">
                                   {match.paymentMethod.replace('_', ' ').toUpperCase()} · {match.paymentReference}
                                 </span>
                                 {match.paymentAmountEtb ? ` (${match.paymentAmountEtb.toLocaleString()} ETB)` : ''}
                               </p>
                             )}
                             {match.adminNote && (
-                              <p className="text-xs text-slate-700 pt-1">Coordinator note: {match.adminNote}</p>
+                              <p className="text-xs text-slate-700 dark:text-slate-300 pt-1">Coordinator note: {match.adminNote}</p>
                             )}
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                             {isActiveMatch ? (
-                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E]">
+                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-blue-400">
                                 <CheckCircle2 className="w-4 h-4" />
                                 <span>{statusText(match.status)}</span>
                               </span>
                             ) : match.status === 'rejected' ? (
-                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-700">
+                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-700 dark:text-red-400">
                                 <ShieldAlert className="w-4 h-4" />
                                 <span>{statusText(match.status)}</span>
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700">
+                              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
                                 <Clock className="w-4 h-4" />
                                 <span>{statusText(match.status)}</span>
                               </span>
@@ -609,7 +688,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                         : 'parent',
                                   })
                                 }
-                                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors"
+                                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/45 border border-blue-200 dark:border-blue-800/80 rounded-xl hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
                               >
                                 <MessageSquare className="w-3.5 h-3.5" />
                                 <span>{t.chatOpenBtn}</span>
@@ -621,23 +700,39 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => setReportMatch(match)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors"
+                                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-300 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors"
                                 >
-                                  <ClipboardList className="w-3.5 h-3.5 text-[#0F766E]" />
+                                  <ClipboardList className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400" />
                                   <span>{t.weeklyReportBtn}</span>
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setReceiptMatch(match)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#0F766E] bg-white border border-[#0F766E]/40 rounded-xl hover:bg-emerald-50 transition-colors"
+                                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 bg-white dark:bg-[#111827] border border-[#1D4ED8]/40 rounded-xl hover:bg-blue-50 dark:hover:bg-blue-950/60 transition-colors"
                                 >
                                   <Receipt className="w-3.5 h-3.5" />
                                   <span>{t.printReceiptBtn}</span>
                                 </button>
                                 <button
                                   type="button"
+                                  onClick={() => setReminderMatch(match)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800 rounded-xl hover:bg-sky-100 dark:hover:bg-sky-950/70 transition-colors"
+                                >
+                                  <Send className="w-3.5 h-3.5" />
+                                  <span>Remind (TG/WA)</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setSafetyMatch(match)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-800 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-xl hover:bg-blue-100 dark:hover:bg-blue-950/70 transition-colors"
+                                >
+                                  <ShieldCheck className="w-3.5 h-3.5" />
+                                  <span>Safety / Replace</span>
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => setPrintableMatch(match)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 transition-colors"
+                                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                                 >
                                   <Printer className="w-3.5 h-3.5" />
                                   <span>{t.printAgreementBtn}</span>
@@ -651,16 +746,16 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                           match.status !== 'rejected' && (
                             <div className="pt-1">
                               {paymentMatchId === match.id ? (
-                                <div className="p-3.5 bg-[#F8FAFC] border border-slate-200 rounded-xl space-y-3">
+                                <div className="p-3.5 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-xl space-y-3">
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs font-bold text-slate-800 inline-flex items-center gap-1.5">
-                                      <Wallet className="w-3.5 h-3.5 text-[#0F766E]" />
+                                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5">
+                                      <Wallet className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400" />
                                       <span>{t.paymentRefTitle}</span>
                                     </span>
                                     <button
                                       type="button"
                                       onClick={() => setPaymentMatchId(null)}
-                                      className="text-xs text-slate-500 hover:text-slate-800"
+                                      className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100"
                                     >
                                       {t.chatCancelBtn}
                                     </button>
@@ -671,7 +766,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                       onChange={(e) =>
                                         setPayMethod(e.target.value as Exclude<PaymentMethod, 'none'>)
                                       }
-                                      className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg"
+                                      className="px-3 py-2 text-xs bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg"
                                     >
                                       <option value="telebirr">Telebirr</option>
                                       <option value="cbe_birr">CBE Birr</option>
@@ -684,7 +779,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                       value={payRef}
                                       onChange={(e) => setPayRef(e.target.value)}
                                       placeholder={t.paymentRefCodeLabel}
-                                      className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg font-mono-nums"
+                                      className="px-3 py-2 text-xs bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg font-mono-nums"
                                     />
                                     <input
                                       type="number"
@@ -693,7 +788,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                       value={payAmount}
                                       onChange={(e) => setPayAmount(Number(e.target.value))}
                                       placeholder="Amount (ETB)"
-                                      className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg font-mono-nums"
+                                      className="px-3 py-2 text-xs bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg font-mono-nums"
                                     />
                                     <input
                                       type="text"
@@ -701,7 +796,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                       value={payNote}
                                       onChange={(e) => setPayNote(e.target.value)}
                                       placeholder="Optional note"
-                                      className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg"
+                                      className="px-3 py-2 text-xs bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg"
                                     />
                                   </div>
                                   <div className="flex justify-end">
@@ -709,7 +804,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                       type="button"
                                       disabled={savingPayment}
                                       onClick={() => handleSubmitPaymentRef(match)}
-                                      className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] disabled:opacity-50"
+                                      className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF] disabled:opacity-50"
                                     >
                                       {savingPayment ? t.submitting : t.submitPaymentRefBtn}
                                     </button>
@@ -734,7 +829,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                       );
                                       setPayNote(match.paymentNote || '');
                                     }}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 transition-colors"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/45 border border-blue-200 dark:border-blue-800/80 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
                                   >
                                     <Wallet className="w-3.5 h-3.5" />
                                     <span>
@@ -749,24 +844,33 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                           )}
 
                         {isActiveMatch && (
-                          <SessionLogPanel
-                            t={t}
-                            lang={lang}
-                            match={match}
-                            logs={matchLogs}
-                            currentUid={user.uid}
-                            isAdmin={isAdmin}
-                            onRefresh={() => onRefresh?.()}
-                          />
+                          <div className="space-y-4">
+                            <ClassTimetablePanel
+                              lang={lang}
+                              match={match}
+                              currentUid={user.uid}
+                              isAdmin={isAdmin}
+                              onRefresh={() => onRefresh?.()}
+                            />
+                            <SessionLogPanel
+                              t={t}
+                              lang={lang}
+                              match={match}
+                              logs={matchLogs}
+                              currentUid={user.uid}
+                              isAdmin={isAdmin}
+                              onRefresh={() => onRefresh?.()}
+                            />
+                          </div>
                         )}
 
                         {existingReview && (
-                          <div className="p-3 bg-amber-50/50 border border-amber-200/80 rounded-xl text-xs flex items-start justify-between gap-3">
+                          <div className="p-3 bg-amber-50/50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/70 rounded-xl text-xs flex items-start justify-between gap-3">
                             <div>
-                              <span className="font-semibold text-slate-900">
+                              <span className="font-semibold text-slate-900 dark:text-slate-100">
                                 {t.reviewSubmittedLabel} ({existingReview.rating}/5):
                               </span>{' '}
-                              <span className="text-slate-700">{existingReview.comment}</span>
+                              <span className="text-slate-700 dark:text-slate-300">{existingReview.comment}</span>
                             </div>
                             <span className="inline-flex items-center gap-0.5 text-amber-500 font-bold shrink-0">
                               <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
@@ -778,9 +882,9 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                         {canLeaveReview && (
                           <div className="pt-2">
                             {reviewMatchId === match.id ? (
-                              <div className="p-3.5 bg-[#F8FAFC] border border-slate-200 rounded-xl space-y-2.5">
+                              <div className="p-3.5 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-xl space-y-2.5">
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="text-xs font-bold text-slate-800">
+                                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
                                     {t.leaveReviewTitle}
                                   </span>
                                   <div className="flex items-center gap-1">
@@ -809,13 +913,13 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                   value={reviewComment}
                                   onChange={(e) => setReviewComment(e.target.value)}
                                   placeholder="Share how the tutor helped your student..."
-                                  className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-[#0F766E]"
+                                  className="w-full px-3 py-2 text-xs bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:border-[#1D4ED8]"
                                 />
                                 <div className="flex justify-end gap-2">
                                   <button
                                     type="button"
                                     onClick={() => setReviewMatchId(null)}
-                                    className="px-3 py-1 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg"
+                                    className="px-3 py-1 text-xs font-medium text-slate-600 dark:text-slate-400 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg"
                                   >
                                     {t.chatCancelBtn}
                                   </button>
@@ -823,7 +927,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                     type="button"
                                     disabled={savingReview}
                                     onClick={() => handleSubmitReview(match)}
-                                    className="px-3 py-1 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] disabled:opacity-50"
+                                    className="px-3 py-1 text-xs font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF] disabled:opacity-50"
                                   >
                                     {savingReview ? '...' : t.submitReviewBtn}
                                   </button>
@@ -837,7 +941,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                   setReviewRating(5);
                                   setReviewComment('');
                                 }}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100 transition-colors"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors"
                               >
                                 <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
                                 <span>{t.leaveReviewTitle}</span>
@@ -858,23 +962,23 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
       {/* Printable Agreement Modal */}
       {printableMatch && (
         <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200/90 rounded-2xl shadow-2xl max-w-xl w-full p-8 space-y-6">
-            <div className="border-b border-slate-200 pb-4 flex items-start justify-between gap-4">
+          <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-2xl max-w-xl w-full p-8 space-y-6">
+            <div className="border-b border-slate-200 dark:border-slate-800 pb-4 flex items-start justify-between gap-4">
               <div>
-                <h3 className="font-display text-xl font-bold text-slate-900">
+                <h3 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
                   Birhan Tutors — Official Placement Agreement
                 </h3>
-                <p className="text-xs text-slate-500 mt-1">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                   Coordinator: Endalamaw Yemataw ·{' '}
-                  <span className="font-mono-nums">0703144821 / 0925783645</span> · Telegram:{' '}
-                  @index-19 · Agreement{' '}
+                  <span className="font-mono-nums">0948039021</span> · Jemo, Addis Ababa · Telegram:{' '}
+                  +251 948 039 021 · Agreement{' '}
                   <span className="font-mono-nums">#{printableMatch.id}</span>
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setPrintableMatch(null)}
-                className="text-xs font-medium text-slate-500 hover:text-slate-900 no-print"
+                className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white no-print"
               >
                 Close
               </button>
@@ -882,36 +986,36 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
 
             <dl className="grid grid-cols-2 gap-4 text-sm">
               <div>
-                <dt className="text-xs text-slate-500">Parent / Guardian</dt>
-                <dd className="font-semibold text-slate-900 mt-0.5">{printableMatch.parentDisplayName}</dd>
+                <dt className="text-xs text-slate-500 dark:text-slate-400">Parent / Guardian</dt>
+                <dd className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5">{printableMatch.parentDisplayName}</dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Verified Tutor</dt>
-                <dd className="font-semibold text-slate-900 mt-0.5">{printableMatch.tutorDisplayName}</dd>
+                <dt className="text-xs text-slate-500 dark:text-slate-400">Verified Tutor</dt>
+                <dd className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5">{printableMatch.tutorDisplayName}</dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Student & Grade</dt>
-                <dd className="font-semibold text-slate-900 mt-0.5">
+                <dt className="text-xs text-slate-500 dark:text-slate-400">Student & Grade</dt>
+                <dd className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5">
                   {printableMatch.studentName} ({formatGradeLabel(printableMatch.gradeLevel, lang)})
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Village</dt>
-                <dd className="font-semibold text-slate-900 mt-0.5">{printableMatch.village}</dd>
+                <dt className="text-xs text-slate-500 dark:text-slate-400">Village</dt>
+                <dd className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5">{printableMatch.village}</dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Agreed Hourly Rate</dt>
-                <dd className="font-mono-nums font-bold text-[#0F766E] mt-0.5">
+                <dt className="text-xs text-slate-500 dark:text-slate-400">Agreed Hourly Rate</dt>
+                <dd className="font-mono-nums font-bold text-[#1D4ED8] dark:text-blue-400 mt-0.5">
                   {printableMatch.agreedHourlyRate} ETB / hr
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">National ID Verification</dt>
-                <dd className="font-semibold text-[#0F766E] mt-0.5">Both Parent & Tutor Verified</dd>
+                <dt className="text-xs text-slate-500 dark:text-slate-400">National ID Verification</dt>
+                <dd className="font-semibold text-[#1D4ED8] dark:text-blue-400 mt-0.5">Both Parent & Tutor Verified</dd>
               </div>
             </dl>
 
-            <div className="p-4 bg-[#F8FAFC] border border-slate-200/80 rounded-xl text-xs text-slate-600 leading-relaxed">
+            <div className="p-4 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200/80 dark:border-slate-800/80 rounded-xl text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
               {t.noPaymentNote}
             </div>
 
@@ -919,7 +1023,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors"
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors"
               >
                 <Printer className="w-4 h-4" />
                 <span>{t.printAgreementBtn}</span>
@@ -947,6 +1051,41 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
           logs={sessionLogs.filter((l) => l.matchId === reportMatch.id)}
           studyItems={savedStudyItems}
           onClose={() => setReportMatch(null)}
+        />
+      )}
+
+      {reminderMatch && (
+        <ReminderCardModal
+          match={reminderMatch}
+          sessionLogs={sessionLogs}
+          onClose={() => setReminderMatch(null)}
+        />
+      )}
+
+      {safetyMatch && (
+        <SafetyGuaranteeModal
+          lang={lang}
+          match={safetyMatch}
+          onClose={() => setSafetyMatch(null)}
+          onRequestReplacement={(prefill) => {
+            setSafetyMatch(null);
+            try {
+              sessionStorage.setItem('birhan_chat_prefill', prefill);
+            } catch {
+              // Ignore storage errors
+            }
+            if (onOpenChat && user) {
+              onOpenChat({
+                kind: 'support',
+                threadId: user.uid,
+                userDisplayName: user.displayName || user.email?.split('@')[0] || 'Member',
+                userRole:
+                  myTutorProfiles.length > 0 && myParentRequests.length === 0
+                    ? 'tutor'
+                    : 'parent',
+              });
+            }
+          }}
         />
       )}
     </section>

@@ -30,6 +30,8 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
   const [hourlyRate, setHourlyRate] = useState<number>(425);
   const [daysPerWeek, setDaysPerWeek] = useState<number>(3);
   const [hoursPerSession, setHoursPerSession] = useState<number>(1.5);
+  const [childrenCount, setChildrenCount] = useState<number>(1);
+  const [examExtraHours, setExamExtraHours] = useState<number>(0);
   const [imgError, setImgError] = useState<boolean>(false);
 
   const companionLang: Language = lang === 'en' ? 'am' : 'en';
@@ -40,10 +42,47 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
     setHourlyRate(band.suggestedRate);
   };
 
+  const siblingMultiplier =
+    childrenCount === 1 ? 1 : childrenCount === 2 ? 1.75 : 2.4; // 25% discount on 2nd, 35% on 3rd
+  const siblingDiscountPct =
+    childrenCount === 1 ? 0 : childrenCount === 2 ? 12 : 20;
   const weeklyHours = daysPerWeek * hoursPerSession;
   const monthlySessions = daysPerWeek * 4;
-  const monthlyHours = weeklyHours * 4;
-  const estimatedMonthlyEtb = Math.round(monthlyHours * hourlyRate);
+  const monthlyHours = weeklyHours * 4 + examExtraHours;
+  const estimatedMonthlyEtb = Math.round(monthlyHours * hourlyRate * siblingMultiplier);
+  const estimatedSemesterEtb = estimatedMonthlyEtb * 4;
+  const suggestedTier =
+    hourlyRate < 425
+      ? 'Starter / University Tutor'
+      : hourlyRate < 625
+        ? 'Verified Experienced Tutor'
+        : 'Senior Specialist / Exam Coach';
+
+  const handleApplyDraft = () => {
+    try {
+      const bandLabel = GRADE_BANDS.find((b) => b.id === selectedBand)?.label || 'KG–G12';
+      localStorage.setItem(
+        'birhan_budget_draft',
+        JSON.stringify({
+          hourlyMin: Math.max(150, hourlyRate - 50),
+          hourlyMax: Math.min(2000, hourlyRate + 50),
+          daysPerWeek,
+          hoursPerLesson: hoursPerSession,
+          childrenCount,
+          monthlyTotalEtb: estimatedMonthlyEtb,
+          scheduleSummary: `${daysPerWeek} days/week · ${hoursPerSession} hrs/lesson (${childrenCount} ${
+            childrenCount === 1 ? 'child' : 'children'
+          })`,
+          note: `Planned estimate for ${bandLabel}: ~${estimatedMonthlyEtb.toLocaleString()} ETB/month (${suggestedTier}${
+            examExtraHours > 0 ? `, +${examExtraHours} exam hrs/mo` : ''
+          }).`,
+        })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+    onGoParentForm();
+  };
 
   const trustPillars = [
     {
@@ -64,12 +103,12 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
   ];
 
   return (
-    <section className="py-12 lg:py-16 bg-white border-b border-slate-200">
+    <section className="py-12 lg:py-16 bg-white dark:bg-[#111827] border-b border-slate-200 dark:border-slate-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
           {/* Left Column: Authentic Home Tutoring Scene + Editorial Trust Pillars */}
           <div className="lg:col-span-6 flex flex-col justify-between gap-6">
-            <div className="relative rounded-2xl overflow-hidden border border-slate-200/90 bg-slate-100 aspect-video">
+            <div className="relative rounded-2xl overflow-hidden border border-slate-200/90 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 aspect-video">
               {!imgError ? (
                 <img
                   src={homeTutoringSceneImg}
@@ -97,15 +136,15 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
               </div>
             </div>
 
-            <div className="divide-y divide-slate-200/80 border-t border-b border-slate-200/80">
+            <div className="divide-y divide-slate-200/80 dark:divide-slate-800 border-t border-b border-slate-200/80 dark:border-slate-800/80">
               {trustPillars.map((item) => (
                 <div key={item.num} className="py-4 flex items-baseline gap-3">
-                  <span className="font-mono-nums text-xs font-bold text-[#0F766E] shrink-0">
+                  <span className="font-mono-nums text-xs font-bold text-[#1D4ED8] dark:text-blue-400 shrink-0">
                     {item.num}
                   </span>
                   <div className="space-y-1">
-                    <h3 className="text-sm font-semibold text-slate-900">{item.title}</h3>
-                    <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{item.desc}</p>
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{item.title}</h3>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">{item.desc}</p>
                   </div>
                 </div>
               ))}
@@ -113,26 +152,26 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
           </div>
 
           {/* Right Column: Interactive Monthly Tuition & Schedule Planner */}
-          <div className="lg:col-span-6 bg-[#F8FAFC] border border-slate-200/90 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
+          <div className="lg:col-span-6 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
             <div className="space-y-5">
               <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#0F766E]">
+                <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#1D4ED8] dark:text-blue-400">
                   <Calculator className="w-4 h-4" />
                   <span>
                     {t.plannerBadge} · {tCompanion.plannerBadge}
                   </span>
                 </div>
-                <h2 className="font-display text-2xl font-bold text-slate-900 tracking-tight text-balance">
+                <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight text-balance">
                   {t.plannerTitle}
                 </h2>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                   {t.plannerSubtitle}
                 </p>
               </div>
 
               {/* Grade Band Segmented Control */}
               <div className="space-y-2">
-                <label className="block text-xs font-semibold text-slate-700">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                   {t.plannerGradeBandLabel}
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -145,8 +184,8 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
                         onClick={() => handleSelectBand(band)}
                         className={`px-3 py-2.5 text-xs font-semibold rounded-xl border transition-all whitespace-nowrap ${
                           active
-                            ? 'bg-[#0F766E] text-white border-[#0F766E] shadow-xs'
-                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                            ? 'bg-[#1D4ED8] text-white border-[#1D4ED8] shadow-xs'
+                            : 'bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                         }`}
                       >
                         {band.label}
@@ -159,10 +198,10 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
               {/* Hourly Rate Slider */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs">
-                  <label htmlFor="planner-rate-range" className="font-semibold text-slate-700">
+                  <label htmlFor="planner-rate-range" className="font-semibold text-slate-700 dark:text-slate-300">
                     {t.plannerHourlyRateLabel}
                   </label>
-                  <span className="font-mono-nums text-sm font-bold text-[#0F766E]">
+                  <span className="font-mono-nums text-sm font-bold text-[#1D4ED8] dark:text-blue-400">
                     {hourlyRate} {t.perHour}
                   </span>
                 </div>
@@ -174,9 +213,9 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
                   step={25}
                   value={hourlyRate}
                   onChange={(e) => setHourlyRate(Number(e.target.value))}
-                  className="w-full accent-[#0F766E] cursor-pointer"
+                  className="w-full accent-[#1D4ED8] cursor-pointer"
                 />
-                <div className="flex justify-between text-[11px] font-mono-nums text-slate-400">
+                <div className="flex justify-between text-[11px] font-mono-nums text-slate-400 dark:text-slate-500">
                   <span>250 ETB</span>
                   <span>700 ETB</span>
                   <span>1,200 ETB</span>
@@ -186,7 +225,7 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
               {/* Days per Week & Session Duration */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-slate-700">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     {t.plannerDaysLabel}
                   </label>
                   <div className="grid grid-cols-4 gap-1.5">
@@ -197,8 +236,8 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
                         onClick={() => setDaysPerWeek(days)}
                         className={`py-2 text-xs font-mono-nums font-semibold rounded-xl border transition-colors ${
                           daysPerWeek === days
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                            ? 'bg-slate-900 dark:bg-slate-700 text-white border-slate-900 dark:border-slate-600'
+                            : 'bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                         }`}
                       >
                         {days}d
@@ -208,7 +247,7 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
                 </div>
 
                 <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-slate-700">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                     {t.plannerHoursLabel}
                   </label>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -219,8 +258,8 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
                         onClick={() => setHoursPerSession(hrs)}
                         className={`py-2 text-xs font-mono-nums font-semibold rounded-xl border transition-colors ${
                           hoursPerSession === hrs
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                            ? 'bg-slate-900 dark:bg-slate-700 text-white border-slate-900 dark:border-slate-600'
+                            : 'bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                         }`}
                       >
                         {hrs}h
@@ -229,52 +268,110 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
                   </div>
                 </div>
               </div>
+              {/* Children count (Sibling Discount) & Exam-Season Extra Hours */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Children {siblingDiscountPct > 0 ? `(${siblingDiscountPct}% sibling discount)` : ''}
+                  </label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[1, 2, 3].map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        onClick={() => setChildrenCount(cnt)}
+                        className={`py-2 text-xs font-mono-nums font-semibold rounded-xl border transition-colors ${
+                          childrenCount === cnt
+                            ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                            : 'bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                        }`}
+                      >
+                        {cnt} {cnt === 1 ? 'child' : 'kids'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <label htmlFor="planner-exam-hrs" className="font-semibold text-slate-700 dark:text-slate-300">
+                      Exam-Season Extra Hrs / mo
+                    </label>
+                    <span className="font-mono-nums font-bold text-[#1D4ED8] dark:text-blue-400">
+                      +{examExtraHours}h
+                    </span>
+                  </div>
+                  <input
+                    id="planner-exam-hrs"
+                    type="range"
+                    min={0}
+                    max={12}
+                    step={2}
+                    value={examExtraHours}
+                    onChange={(e) => setExamExtraHours(Number(e.target.value))}
+                    className="w-full accent-[#1D4ED8] cursor-pointer mt-2"
+                  />
+                </div>
+              </div>
             </div>
 
             {/* Live Budget Output Strip & Actions */}
-            <div className="pt-5 border-t border-slate-200 space-y-5">
-              <div className="grid grid-cols-3 gap-4">
+            <div className="pt-5 border-t border-slate-200 dark:border-slate-800 space-y-5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
-                  <span className="block text-[11px] font-medium text-slate-500">
+                  <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     {t.plannerWeeklyHours}
                   </span>
-                  <span className="font-mono-nums text-lg font-bold text-slate-900 mt-0.5 block">
+                  <span className="font-mono-nums text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5 block">
                     {weeklyHours} hrs
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[11px] font-medium text-slate-500">
+                  <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     {t.plannerMonthlySessions}
                   </span>
-                  <span className="font-mono-nums text-lg font-bold text-slate-900 mt-0.5 block">
+                  <span className="font-mono-nums text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5 block">
                     {monthlySessions}x
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[11px] font-medium text-slate-500">
+                  <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     {t.plannerEstimatedMonthly}
                   </span>
-                  <span className="font-mono-nums text-lg sm:text-xl font-bold text-[#0F766E] mt-0.5 block">
+                  <span className="font-mono-nums text-base sm:text-lg font-bold text-[#1D4ED8] dark:text-blue-400 mt-0.5 block">
                     {estimatedMonthlyEtb.toLocaleString()} {t.etb}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Semester (4 mo)
+                  </span>
+                  <span className="font-mono-nums text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5 block">
+                    {estimatedSemesterEtb.toLocaleString()} {t.etb}
                   </span>
                 </div>
               </div>
 
-              <p className="text-xs text-slate-500 leading-relaxed">{t.plannerOfflineNote}</p>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-500 dark:text-slate-400">Suggested Tier:</span>
+                <span className="font-semibold text-[#1D4ED8] dark:text-blue-400">{suggestedTier}</span>
+              </div>
+
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{t.plannerOfflineNote}</p>
 
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={onGoParentForm}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0"
+                  onClick={handleApplyDraft}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors whitespace-nowrap shrink-0"
                 >
-                  <span>{t.heroPrimaryCta}</span>
+                  <span>Use in Parent Request</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
                   onClick={onGoTutorForm}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 bg-white border border-slate-200 rounded-xl hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
                 >
                   <span>{t.heroSecondaryCta}</span>
                   <ArrowRight className="w-4 h-4" />

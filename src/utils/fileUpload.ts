@@ -211,6 +211,87 @@ export async function processProfilePhotoUpload(file: File): Promise<ProfilePhot
   });
 }
 
+export async function processHandwritingSampleUpload(file: File): Promise<ProfilePhotoUpload> {
+  if (!file || file.size <= 0) {
+    throw new Error('The selected image appears to be empty.');
+  }
+
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new Error(
+      `This sample is ${formatFileSize(file.size)}. Sample upload maximum is 3 MB.`
+    );
+  }
+
+  const isImage =
+    file.type.startsWith('image/') ||
+    /\.(jpe?g|png|webp|gif|bmp)$/i.test(file.name);
+
+  if (!isImage) {
+    throw new Error('Please choose a JPG, PNG, or WEBP photo of your handwritten notes.');
+  }
+
+  const rawDataUrl = await readFileAsDataUrl(file);
+  const maxChars = 148_000;
+
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onerror = () => reject(new Error('Invalid image file.'));
+    img.onload = () => {
+      const maxDim = 760;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const ratio = Math.min(maxDim / width, maxDim / height);
+        width = Math.max(1, Math.round(width * ratio));
+        height = Math.max(1, Math.round(height * ratio));
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('Canvas context unavailable.'));
+        return;
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+
+      let quality = 0.82;
+      let out = canvas.toDataURL('image/jpeg', quality);
+      while (out.length > maxChars && quality > 0.35) {
+        quality -= 0.1;
+        out = canvas.toDataURL('image/jpeg', quality);
+      }
+
+      if (out.length > maxChars) {
+        const smallCanvas = document.createElement('canvas');
+        smallCanvas.width = Math.max(1, Math.round(width * 0.72));
+        smallCanvas.height = Math.max(1, Math.round(height * 0.72));
+        const sctx = smallCanvas.getContext('2d');
+        if (sctx) {
+          sctx.fillStyle = '#ffffff';
+          sctx.fillRect(0, 0, smallCanvas.width, smallCanvas.height);
+          sctx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
+          out = smallCanvas.toDataURL('image/jpeg', 0.65);
+        }
+      }
+
+      if (out.length > 158_000) {
+        reject(new Error('Could not optimize this handwriting sample small enough. Please crop closer or choose a clearer photo.'));
+        return;
+      }
+
+      resolve({
+        fileName: file.name.slice(0, 150),
+        dataUrl: out,
+        originalSizeBytes: file.size,
+      });
+    };
+    img.src = rawDataUrl;
+  });
+}
+
 export async function processDocumentUpload(file: File): Promise<ProcessedUpload> {
   if (!file || file.size <= 0) {
     throw new Error('The selected file appears to be empty.');

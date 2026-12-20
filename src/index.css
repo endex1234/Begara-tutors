@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
@@ -9,8 +10,19 @@
     --surface-card: #FFFFFF;
     --ink-primary: #0F172A;
     --ink-muted: #475569;
-    --accent-primary: #0F766E;
-    --accent-hover: #115E59;
+    --accent-primary: #1D4ED8;
+    --accent-hover: #1E40AF;
+    color-scheme: light;
+  }
+
+  .dark {
+    --surface-canvas: #0B1120;
+    --surface-card: #111827;
+    --ink-primary: #F1F5F9;
+    --ink-muted: #94A3B8;
+    --accent-primary: #3B82F6;
+    --accent-hover: #2563EB;
+    color-scheme: dark;
   }
 
   html {
@@ -24,6 +36,8 @@
 
   body {
     overflow-x: hidden;
+    background-color: var(--surface-canvas);
+    color: var(--ink-primary);
   }
 
   h1, h2, h3, h4, .font-display {
@@ -36,8 +50,13 @@
   }
 
   ::selection {
-    background-color: rgba(15, 118, 110, 0.14);
-    color: #0F766E;
+    background-color: rgba(29, 78, 216, 0.14);
+    color: #1D4ED8;
+  }
+
+  .dark ::selection {
+    background-color: rgba(96, 165, 250, 0.25);
+    color: #DBEAFE;
   }
 
   button:not(:disabled),
@@ -51,6 +70,13 @@
   background-image:
     linear-gradient(to right, rgba(15, 23, 42, 0.035) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+.dark .bg-editorial-grid {
+  background-image:
+    linear-gradient(to right, rgba(226, 232, 240, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(226, 232, 240, 0.045) 1px, transparent 1px);
   background-size: 40px 40px;
 }
 
@@ -97,8 +123,23 @@
   background: rgba(15, 23, 42, 0.28);
 }
 
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.24);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.4);
+}
+
 @media print {
   .no-print {
     display: none !important;
+  }
+
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+    color-scheme: light;
   }
 }

@@ -59,35 +59,35 @@ export const StudyGoalsBar: React.FC<StudyGoalsBarProps> = ({
   ];
 
   return (
-    <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+    <div className="mb-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
       <div className="flex flex-wrap items-center gap-4">
         <div className="flex items-center gap-2.5">
-          <div className="h-10 w-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center">
+          <div className="h-10 w-10 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 flex items-center justify-center">
             <Flame className="h-5 w-5 text-amber-600" />
           </div>
           <div>
-            <div className="text-lg font-bold text-slate-900 leading-none tabular-nums">
+            <div className="text-lg font-bold text-slate-900 dark:text-slate-100 leading-none tabular-nums">
               {streak}
             </div>
-            <div className="text-[11px] font-medium text-slate-500 mt-0.5">
+            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
               {t.studyStreakLabel}
             </div>
           </div>
         </div>
 
-        <div className="h-8 w-px bg-slate-200 hidden sm:block" />
+        <div className="h-8 w-px bg-slate-200 dark:bg-slate-700 hidden sm:block" />
 
         <div className="min-w-[200px] flex-1">
           <div className="flex items-center justify-between gap-2 text-xs mb-1">
-            <span className="font-semibold text-slate-700 inline-flex items-center gap-1">
-              <Target className="h-3.5 w-3.5 text-teal-700" />
+            <span className="font-semibold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1">
+              <Target className="h-3.5 w-3.5 text-blue-700 dark:text-blue-400" />
               {t.weeklyGoalLabel}: {completedThisWeek}/{target}
             </span>
             {isSignedIn && (
               <select
                 value={target}
                 onChange={(e) => void onUpdateTarget(Number(e.target.value))}
-                className="text-[11px] border border-slate-200 rounded px-1.5 py-0.5 bg-slate-50 text-slate-700"
+                className="text-[11px] border border-slate-200 dark:border-slate-800 rounded px-1.5 py-0.5 bg-slate-50 dark:bg-slate-900/70 text-slate-700 dark:text-slate-300"
                 aria-label="Weekly quiz target"
               >
                 {[3, 5, 7, 10, 15].map((n) => (
@@ -98,9 +98,9 @@ export const StudyGoalsBar: React.FC<StudyGoalsBarProps> = ({
               </select>
             )}
           </div>
-          <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+          <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
             <div
-              className="h-full bg-teal-600 rounded-full transition-all"
+              className="h-full bg-blue-600 rounded-full transition-all"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -113,8 +113,8 @@ export const StudyGoalsBar: React.FC<StudyGoalsBarProps> = ({
             key={label}
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
               earned
-                ? 'bg-teal-50 text-teal-800 border-teal-200'
-                : 'bg-slate-50 text-slate-400 border-slate-200'
+                ? 'bg-blue-50 dark:bg-blue-950/45 text-blue-800 dark:text-blue-200 border-blue-200 dark:border-blue-800/80'
+                : 'bg-slate-50 dark:bg-slate-900/70 text-slate-400 dark:text-slate-500 border-slate-200 dark:border-slate-800'
             }`}
           >
             <Icon className="h-3 w-3" />

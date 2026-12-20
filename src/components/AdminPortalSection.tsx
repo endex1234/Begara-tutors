@@ -37,6 +37,7 @@ import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { formatGradeLabel, type TranslationDict } from '../i18n/translations';
 import {
+  type AdminMember,
   type ChatTarget,
   type Language,
   type MatchAgreement,
@@ -47,8 +48,11 @@ import {
   type SessionLog,
   type TutorProfile,
 } from '../types';
+import { formatEthiopianDate } from '../utils/ethiopianDate';
 import { ReceiptModal } from './ReceiptModal';
 import { WeeklyReportModal } from './WeeklyReportModal';
+import { AdminCoursesManager } from './AdminCoursesManager';
+import { ClassTimetablePanel } from './ClassTimetablePanel';
 import { downloadCsv } from '../utils/csvExport';
 import {
   dataUrlToBlob,
@@ -65,6 +69,7 @@ interface AdminPortalSectionProps {
   lang: Language;
   user: User | null;
   isAdmin: boolean;
+  isSuperAdmin?: boolean;
   allParents: ParentRequest[];
   allTutors: TutorProfile[];
   allMatches: MatchAgreement[];
@@ -90,6 +95,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
   lang,
   user,
   isAdmin,
+  isSuperAdmin = false,
   allParents,
   allTutors,
   allMatches,
@@ -102,7 +108,13 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
   onOpenChat,
   onBack,
 }) => {
-  const [activeTab, setActiveTab] = useState<'applications' | 'matches' | 'quotas' | 'analytics' | 'promos'>('applications');
+  const [activeTab, setActiveTab] = useState<'applications' | 'matches' | 'courses' | 'quotas' | 'analytics' | 'promos' | 'admins'>('applications');
+  const [adminMembers, setAdminMembers] = useState<AdminMember[]>([]);
+  const [loadingAdmins, setLoadingAdmins] = useState(false);
+  const [newAdminUid, setNewAdminUid] = useState('');
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminName, setNewAdminName] = useState('');
+  const [uidCopied, setUidCopied] = useState(false);
   const [inspectedDoc, setInspectedDoc] = useState<PrivateDocument | null>(null);
   const [receiptMatch, setReceiptMatch] = useState<MatchAgreement | null>(null);
   const [reportMatch, setReportMatch] = useState<MatchAgreement | null>(null);
@@ -167,12 +179,84 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
     }
   };
 
+  const loadAdminMembers = async () => {
+    if (!isSuperAdmin) return;
+    setLoadingAdmins(true);
+    try {
+      const snap = await getDocs(query(collection(db, 'admins'), limit(50)));
+      setAdminMembers(
+        snap.docs.map((d) => ({
+          uid: d.id,
+          ...(d.data() as Omit<AdminMember, 'uid'>),
+        }))
+      );
+    } catch {
+      setFeedback('Could not load administrator records.');
+    } finally {
+      setLoadingAdmins(false);
+    }
+  };
+
   useEffect(() => {
     if (isAdmin && activeTab === 'quotas') {
       loadQuotaRows();
     }
+    if (isSuperAdmin && activeTab === 'admins') {
+      loadAdminMembers();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdmin, activeTab]);
+  }, [isAdmin, isSuperAdmin, activeTab]);
+
+  const handleAddAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !isSuperAdmin) return;
+    const cleanUid = newAdminUid.trim();
+    const cleanEmail = newAdminEmail.trim().toLowerCase();
+    const cleanName = newAdminName.trim();
+    if (!/^[a-zA-Z0-9_-]{6,128}$/.test(cleanUid)) {
+      setFeedback('Please enter a valid Firebase User UID (copy it from their Admin page).');
+      return;
+    }
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setFeedback('Please enter a valid Google email address.');
+      return;
+    }
+    setActionBusyId('add_admin');
+    setFeedback(null);
+    try {
+      await setDoc(doc(db, 'admins', cleanUid), {
+        email: cleanEmail.slice(0, 120),
+        displayName: cleanName.slice(0, 100),
+        role: cleanEmail === 'nbrete2013@gmail.com' ? 'super_admin' : 'admin',
+        addedByEmail: (user.email || 'nbrete2013@gmail.com').slice(0, 120),
+        createdAt: serverTimestamp(),
+      });
+      setNewAdminUid('');
+      setNewAdminEmail('');
+      setNewAdminName('');
+      setFeedback(`Administrator added: ${cleanEmail}`);
+      await loadAdminMembers();
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Failed to add administrator.');
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleRemoveAdmin = async (member: AdminMember) => {
+    if (!isSuperAdmin || member.email === 'nbrete2013@gmail.com') return;
+    setActionBusyId(`rm_admin_${member.uid}`);
+    setFeedback(null);
+    try {
+      await deleteDoc(doc(db, 'admins', member.uid));
+      setFeedback(`Removed administrator: ${member.email}`);
+      await loadAdminMembers();
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : 'Failed to remove administrator.');
+    } finally {
+      setActionBusyId(null);
+    }
+  };
 
   const handleResetQuota = async (targetUid: string, kind: 'assistant' | 'studyUpload') => {
     if (!user || !isAdmin) return;
@@ -732,17 +816,17 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
   };
 
   const adminInputClass =
-    'w-full px-3.5 py-2 text-sm bg-[#F8FAFC] focus:bg-white border border-slate-200 rounded-xl text-slate-900 transition-colors focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]';
+    'w-full px-3.5 py-2 text-sm bg-[#F8FAFC] dark:bg-[#0B1120] focus:bg-white dark:focus:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 transition-colors focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]';
 
   return (
-    <section id="admin" className="py-10 lg:py-14 bg-[#F8FAFC] border-b border-slate-200">
+    <section id="admin" className="py-10 lg:py-14 bg-[#F8FAFC] dark:bg-[#0B1120] border-b border-slate-200 dark:border-slate-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {onBack && (
-          <div className="pb-6 mb-6 border-b border-slate-200/80">
+          <div className="pb-6 mb-6 border-b border-slate-200/80 dark:border-slate-800/80">
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors"
+              className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>{t.backToHome}</span>
@@ -752,25 +836,25 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
 
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
           <div className="space-y-2 max-w-2xl">
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 tracking-tight text-balance">
               {t.adminTitle}
             </h2>
-            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">{t.adminSubtitle}</p>
+            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">{t.adminSubtitle}</p>
           </div>
 
           {isAdmin && (
-            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 rounded-xl border border-slate-200/90 self-start">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/80 rounded-xl border border-slate-200/90 dark:border-slate-800 self-start">
               <button
                 type="button"
                 onClick={() => setActiveTab('applications')}
                 className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
                   activeTab === 'applications'
-                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 ID &amp; CV{' '}
-                <span className="font-mono-nums text-slate-500 ml-0.5">
+                <span className="font-mono-nums text-slate-500 dark:text-slate-400 ml-0.5">
                   ({allParents.length + allTutors.length})
                 </span>
               </button>
@@ -779,20 +863,31 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                 onClick={() => setActiveTab('matches')}
                 className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
                   activeTab === 'matches'
-                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 Matches{' '}
-                <span className="font-mono-nums text-slate-500 ml-0.5">({allMatches.length})</span>
+                <span className="font-mono-nums text-slate-500 dark:text-slate-400 ml-0.5">({allMatches.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('courses')}
+                className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                  activeTab === 'courses'
+                    ? 'bg-amber-400 text-[#0F172A] shadow-xs font-bold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Online Courses
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('analytics')}
                 className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
                   activeTab === 'analytics'
-                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {t.adminAnalyticsTab}
@@ -802,43 +897,75 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                 onClick={() => setActiveTab('promos')}
                 className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
                   activeTab === 'promos'
-                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {t.adminPromosTab}{' '}
-                <span className="font-mono-nums text-slate-500 ml-0.5">({promoCodes.length})</span>
+                <span className="font-mono-nums text-slate-500 dark:text-slate-400 ml-0.5">({promoCodes.length})</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('quotas')}
                 className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
                   activeTab === 'quotas'
-                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {t.adminQuotasTab}
               </button>
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('admins')}
+                  className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                    activeTab === 'admins'
+                      ? 'bg-[#1D4ED8] text-white shadow-xs font-semibold'
+                      : 'text-[#1D4ED8] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-900'
+                  }`}
+                >
+                  Admins
+                </button>
+              )}
             </div>
           )}
         </div>
 
         {!isAdmin ? (
-          <div className="bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+          <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
             <div className="flex items-start gap-4">
-              <div className="p-2.5 rounded-xl bg-slate-100 text-slate-600 shrink-0">
+              <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 shrink-0">
                 <Lock className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="font-display text-base font-bold text-slate-900">
+                <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                   Coordinator Verification Gate
                 </h3>
-                <p className="text-sm text-slate-600 max-w-2xl leading-relaxed">{t.adminOnlyNotice}</p>
+                <p className="text-sm text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed">{t.adminOnlyNotice}</p>
                 {user && (
-                  <p className="text-xs text-slate-500 pt-1">
-                    Currently signed in as: <span className="font-mono-nums">{user.email}</span>. Administrator access is verified server-side by Firebase Authentication and Firestore Security Rules.
-                  </p>
+                  <div className="pt-2 space-y-2">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Currently signed in as: <span className="font-mono-nums">{user.email}</span>. Administrator access is verified server-side by Firebase Authentication and Firestore Security Rules.
+                    </p>
+                    <div className="inline-flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/70 text-xs">
+                      <span className="text-slate-600 dark:text-slate-300 font-medium">Your UID:</span>
+                      <code className="font-mono-nums text-[#1D4ED8] dark:text-blue-300 font-semibold break-all">
+                        {user.uid}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(user.uid).catch(() => undefined);
+                          setUidCopied(true);
+                          setTimeout(() => setUidCopied(false), 1800);
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-700 text-[#1D4ED8] dark:text-blue-300 font-semibold hover:bg-blue-100"
+                      >
+                        {uidCopied ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
             </div>
@@ -846,7 +973,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
               <button
                 type="button"
                 onClick={onSignIn}
-                className="px-5 py-2.5 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors whitespace-nowrap shrink-0"
+                className="px-5 py-2.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors whitespace-nowrap shrink-0"
               >
                 {t.signIn}
               </button>
@@ -856,39 +983,39 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
           <div className="space-y-8">
             {/* Summary Strip */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                <div className="text-xs font-medium text-slate-500">Parent Requests</div>
-                <div className="font-mono-nums text-2xl font-bold text-slate-900 mt-1.5">
+              <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Parent Requests</div>
+                <div className="font-mono-nums text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1.5">
                   {allParents.length}
                 </div>
               </div>
-              <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                <div className="text-xs font-medium text-slate-500">Tutor Applications</div>
-                <div className="font-mono-nums text-2xl font-bold text-slate-900 mt-1.5">
+              <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Tutor Applications</div>
+                <div className="font-mono-nums text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1.5">
                   {allTutors.length}
                 </div>
               </div>
-              <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                <div className="text-xs font-medium text-slate-500">Approved Agreements</div>
-                <div className="font-mono-nums text-2xl font-bold text-[#0F766E] mt-1.5">
+              <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Approved Agreements</div>
+                <div className="font-mono-nums text-2xl font-bold text-[#1D4ED8] dark:text-blue-400 mt-1.5">
                   {allMatches.filter((m) => m.status === 'approved' || m.status === 'completed').length}
                 </div>
               </div>
-              <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                <div className="text-xs font-medium text-slate-500">Offline Fees Received</div>
-                <div className="font-mono-nums text-2xl font-bold text-slate-900 mt-1.5">
+              <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Offline Fees Received</div>
+                <div className="font-mono-nums text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1.5">
                   {totalCollectedOffline.toLocaleString()} ETB
                 </div>
               </div>
             </div>
 
             {feedback && (
-              <div className="p-4 bg-white border border-slate-200/90 rounded-2xl shadow-xs text-sm text-slate-800 flex items-center justify-between gap-4">
+              <div className="p-4 bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-xs text-sm text-slate-800 dark:text-slate-200 flex items-center justify-between gap-4">
                 <span>{feedback}</span>
                 <button
                   type="button"
                   onClick={() => setFeedback(null)}
-                  className="text-xs font-medium text-slate-500 hover:text-slate-900"
+                  className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                 >
                   Dismiss
                 </button>
@@ -898,31 +1025,31 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
             {activeTab === 'applications' ? (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* Parent Applications */}
-                <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
-                  <h3 className="font-display text-base font-bold text-slate-900">
+                <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
+                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                     Parent Needs & National IDs{' '}
-                    <span className="font-mono-nums text-slate-500 font-medium">
+                    <span className="font-mono-nums text-slate-500 dark:text-slate-400 font-medium">
                       ({allParents.length})
                     </span>
                   </h3>
                   {allParents.length === 0 ? (
-                    <p className="text-sm text-slate-500">No parent requests in database yet.</p>
+                    <p className="text-sm text-slate-500 dark:text-slate-400">No parent requests in database yet.</p>
                   ) : (
-                    <div className="divide-y divide-slate-100">
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
                       {allParents.map((req) => (
                         <div key={req.id} className="py-4 first:pt-0 last:pb-0 space-y-3">
                           <div className="flex items-start justify-between gap-3">
                             <div>
-                              <p className="text-sm font-bold text-slate-900">
+                              <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
                                 {req.parentFirstName} — {req.studentName}
                               </p>
-                              <p className="text-xs text-slate-600 mt-0.5">
+                              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                                 {formatGradeLabel(req.gradeLevel, lang)} · {req.village} ·{' '}
                                 <span className="font-mono-nums">{req.budgetMin}–{req.budgetMax} ETB/hr</span>
                               </p>
-                              <p className="text-xs mt-1 font-medium text-slate-700">
-                                Status: <span className="text-slate-900">{req.status}</span> · National ID:{' '}
-                                <span className={req.hasNationalId ? 'text-[#0F766E]' : 'text-red-700'}>
+                              <p className="text-xs mt-1 font-medium text-slate-700 dark:text-slate-300">
+                                Status: <span className="text-slate-900 dark:text-slate-100">{req.status}</span> · National ID:{' '}
+                                <span className={req.hasNationalId ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-red-700 dark:text-red-400'}>
                                   {req.hasNationalId ? 'Submitted' : 'Missing'}
                                 </span>
                               </p>
@@ -939,7 +1066,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                       userRole: 'parent',
                                     })
                                   }
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/45 border border-blue-200 dark:border-blue-800/80 rounded-xl hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
                                 >
                                   <MessageSquare className="w-3.5 h-3.5" />
                                   <span>{t.chatOpenBtn}</span>
@@ -949,7 +1076,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                 type="button"
                                 onClick={() => inspectPrivateDocument(req.id)}
                                 disabled={loadingDoc}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 shrink-0 transition-colors"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition-colors"
                               >
                                 <Eye className="w-3.5 h-3.5" />
                                 <span>{t.inspectDocsBtn}</span>
@@ -962,7 +1089,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                               type="button"
                               disabled={!req.hasNationalId || actionBusyId === req.id}
                               onClick={() => verifyAndOpenParent(req, true)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] disabled:opacity-40 transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] disabled:opacity-40 transition-colors"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               <span>Verify ID & Open</span>
@@ -971,7 +1098,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                               type="button"
                               disabled={actionBusyId === req.id}
                               onClick={() => verifyAndOpenParent(req, false)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
                             >
                               <XCircle className="w-3.5 h-3.5" />
                               <span>Close</span>
@@ -984,17 +1111,17 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                 </div>
 
                 {/* Tutor Applications */}
-                <div className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
-                  <h3 className="font-display text-base font-bold text-slate-900">
+                <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
+                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                     Tutor Applications, CVs & National IDs{' '}
-                    <span className="font-mono-nums text-slate-500 font-medium">
+                    <span className="font-mono-nums text-slate-500 dark:text-slate-400 font-medium">
                       ({allTutors.length})
                     </span>
                   </h3>
                   {allTutors.length === 0 ? (
-                    <p className="text-sm text-slate-500">No tutor applications in database yet.</p>
+                    <p className="text-sm text-slate-500 dark:text-slate-400">No tutor applications in database yet.</p>
                   ) : (
-                    <div className="divide-y divide-slate-100">
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
                       {allTutors.map((tut) => (
                         <div key={tut.id} className="py-4 first:pt-0 last:pb-0 space-y-3">
                           <div className="flex items-start justify-between gap-3">
@@ -1003,29 +1130,29 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                 <img
                                   src={tut.profilePhotoDataUrl}
                                   alt={tut.fullName}
-                                  className="w-12 h-12 rounded-xl object-cover object-top ring-1 ring-slate-200 shrink-0 mt-0.5"
+                                  className="w-12 h-12 rounded-xl object-cover object-top ring-1 ring-slate-200 dark:ring-slate-700 shrink-0 mt-0.5"
                                 />
                               ) : (
-                                <div className="w-12 h-12 rounded-xl bg-slate-100 ring-1 ring-slate-200 flex items-center justify-center text-xs font-bold text-slate-700 shrink-0 mt-0.5">
+                                <div className="w-12 h-12 rounded-xl bg-slate-100 dark:bg-slate-800 ring-1 ring-slate-200 dark:ring-slate-700 flex items-center justify-center text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0 mt-0.5">
                                   {tut.fullName.slice(0, 2).toUpperCase()}
                                 </div>
                               )}
                               <div className="min-w-0">
-                                <p className="text-sm font-bold text-slate-900">{tut.fullName}</p>
-                                <p className="text-xs text-slate-600 mt-0.5">
+                                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{tut.fullName}</p>
+                                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                                   {tut.villagesCovered.join(', ')} ·{' '}
                                   <span className="font-mono-nums">{tut.hourlyRateMin}–{tut.hourlyRateMax} ETB/hr</span>
                                 </p>
-                                <p className="text-xs text-slate-500 mt-0.5">
+                                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                                   Languages: {tut.languagesSpoken.join(', ')}
                                 </p>
-                                <p className="text-xs mt-1 font-medium text-slate-700">
-                                  Status: <span className="text-slate-900">{tut.status}</span> · ID:{' '}
-                                  <span className={tut.hasNationalId ? 'text-[#0F766E]' : 'text-red-700'}>
+                                <p className="text-xs mt-1 font-medium text-slate-700 dark:text-slate-300">
+                                  Status: <span className="text-slate-900 dark:text-slate-100">{tut.status}</span> · ID:{' '}
+                                  <span className={tut.hasNationalId ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-red-700 dark:text-red-400'}>
                                     {tut.hasNationalId ? 'Submitted' : 'Missing'}
                                   </span>{' '}
                                   · CV:{' '}
-                                  <span className={tut.hasCv ? 'text-[#0F766E]' : 'text-red-700'}>
+                                  <span className={tut.hasCv ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-red-700 dark:text-red-400'}>
                                     {tut.hasCv ? 'Submitted' : 'Missing'}
                                   </span>
                                 </p>
@@ -1043,7 +1170,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                       userRole: 'tutor',
                                     })
                                   }
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/45 border border-blue-200 dark:border-blue-800/80 rounded-xl hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
                                 >
                                   <MessageSquare className="w-3.5 h-3.5" />
                                   <span>{t.chatOpenBtn}</span>
@@ -1053,7 +1180,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                 type="button"
                                 onClick={() => inspectPrivateDocument(tut.id)}
                                 disabled={loadingDoc}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 shrink-0 transition-colors"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition-colors"
                               >
                                 <Eye className="w-3.5 h-3.5" />
                                 <span>{t.inspectDocsBtn}</span>
@@ -1062,24 +1189,24 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                           </div>
 
                           {editingBioId === tut.id ? (
-                            <div className="p-3 bg-[#F8FAFC] border border-slate-200 rounded-xl space-y-2">
+                            <div className="p-3 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-xl space-y-2">
                               <textarea
                                 rows={3}
                                 minLength={10}
                                 maxLength={800}
                                 value={bioDraft}
                                 onChange={(e) => setBioDraft(e.target.value)}
-                                className="w-full px-3 py-2 text-xs text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+                                className="w-full px-3 py-2 text-xs text-slate-900 dark:text-slate-100 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/25 focus:border-[#1D4ED8]"
                               />
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-[11px] text-slate-500 font-mono-nums">
+                                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono-nums">
                                   {bioDraft.trim().length}/800
                                 </span>
                                 <div className="flex items-center gap-2">
                                   <button
                                     type="button"
                                     onClick={() => setEditingBioId(null)}
-                                    className="px-3 py-1 text-[11px] font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-100"
+                                    className="px-3 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-400 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
                                   >
                                     {t.chatCancelBtn}
                                   </button>
@@ -1087,7 +1214,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                     type="button"
                                     disabled={actionBusyId === `bio_${tut.id}`}
                                     onClick={() => handleSaveTutorBio(tut)}
-                                    className="px-3 py-1 text-[11px] font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] disabled:opacity-50"
+                                    className="px-3 py-1 text-[11px] font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF] disabled:opacity-50"
                                   >
                                     {t.saveBioBtn}
                                   </button>
@@ -1095,17 +1222,45 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                               </div>
                             </div>
                           ) : (
-                            <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 border border-slate-200/70 rounded-xl px-3 py-2">
+                            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800/70 rounded-xl px-3 py-2">
                               {tut.bio}
                             </p>
                           )}
+
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span className="font-semibold text-[#1D4ED8] dark:text-blue-400">
+                              {tut.tutoringMode === 'online'
+                                ? 'Online 1-to-1'
+                                : tut.tutoringMode === 'both'
+                                  ? 'Home & Online'
+                                  : 'Home-to-Home'}
+                            </span>
+                            {(tut.qualification || tut.university) && (
+                              <span>
+                                {[tut.qualification, tut.university].filter(Boolean).join(' · ')}
+                              </span>
+                            )}
+                            {(() => {
+                              const ts = tut.createdAt as { toDate?: () => Date } | undefined;
+                              const dt = ts?.toDate?.();
+                              if (!dt) return null;
+                              const iso = dt.toISOString().slice(0, 10);
+                              const eth = formatEthiopianDate(iso, lang);
+                              return (
+                                <span className="font-mono-nums">
+                                  Registered: {iso}
+                                  {eth ? ` (${eth})` : ''}
+                                </span>
+                              );
+                            })()}
+                          </div>
 
                           <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
                               disabled={!tut.hasNationalId || !tut.hasCv || actionBusyId === tut.id}
                               onClick={() => verifyAndApproveTutor(tut, true)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] disabled:opacity-40 transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] disabled:opacity-40 transition-colors"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               <span>Verify ID & CV</span>
@@ -1114,7 +1269,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                               type="button"
                               disabled={actionBusyId === tut.id}
                               onClick={() => verifyAndApproveTutor(tut, false)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
                             >
                               <XCircle className="w-3.5 h-3.5" />
                               <span>{t.rejectBtn}</span>
@@ -1125,7 +1280,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                 setEditingBioId(tut.id);
                                 setBioDraft(tut.bio || '');
                               }}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/45 border border-blue-200 dark:border-blue-800/80 rounded-xl hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
                             >
                               <Pencil className="w-3.5 h-3.5" />
                               <span>{t.editBioBtn}</span>
@@ -1142,10 +1297,10 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                 {/* Direct Match Pairing Form */}
                 <form
                   onSubmit={createDirectMatch}
-                  className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] grid grid-cols-1 sm:grid-cols-4 gap-4 items-end"
+                  className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] grid grid-cols-1 sm:grid-cols-4 gap-4 items-end"
                 >
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                       Parent Request
                     </label>
                     <select
@@ -1163,7 +1318,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                       Tutor Profile
                     </label>
                     <select
@@ -1181,7 +1336,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                       Agreed Hourly Rate (ETB)
                     </label>
                     <input
@@ -1196,7 +1351,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                   <button
                     type="submit"
                     disabled={actionBusyId === 'create_direct'}
-                    className="px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors h-[38px]"
+                    className="px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors h-[38px]"
                   >
                     Create Match Agreement
                   </button>
@@ -1204,7 +1359,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
 
                 {/* Match Agreements & Offline Fee Ledger */}
                 {allMatches.length === 0 ? (
-                  <div className="bg-white border border-slate-200/90 rounded-2xl p-10 text-center text-sm text-slate-600 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                  <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-10 text-center text-sm text-slate-600 dark:text-slate-400 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                     {t.emptyStateMatches}
                   </div>
                 ) : (
@@ -1221,29 +1376,29 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                       return (
                         <div
                           key={match.id}
-                          className="bg-white border border-slate-200/90 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-5"
+                          className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-5"
                         >
-                          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-4">
+                          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800/80 pb-4">
                             <div>
-                              <h4 className="font-display text-base font-bold text-slate-900">
+                              <h4 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                                 {match.parentDisplayName} ({match.studentName}) ↔ {match.tutorDisplayName}
                               </h4>
-                              <p className="text-xs text-slate-600 mt-1">
+                              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
                                 {formatGradeLabel(match.gradeLevel, lang)} · {match.village} ·{' '}
-                                <span className="font-mono-nums font-semibold text-[#0F766E]">
+                                <span className="font-mono-nums font-semibold text-[#1D4ED8] dark:text-blue-400">
                                   {match.agreedHourlyRate} ETB / hr
                                 </span>{' '}
-                                · Status: <span className="font-semibold text-slate-900">{match.status}</span>
+                                · Status: <span className="font-semibold text-slate-900 dark:text-slate-100">{match.status}</span>
                               </p>
                               <div className="flex flex-wrap items-center gap-2 mt-1.5">
                                 {match.promoCode && (
-                                  <span className="text-[11px] font-mono-nums font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-[#0F766E] border border-emerald-200">
+                                  <span className="text-[11px] font-mono-nums font-semibold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/45 text-[#1D4ED8] dark:text-blue-400 border border-blue-200 dark:border-blue-800/80">
                                     {match.promoCode}
                                     {match.discountEtb ? ` (-${match.discountEtb} ETB)` : ''}
                                   </span>
                                 )}
                                 {match.paymentReference && match.paymentMethod && match.paymentMethod !== 'none' && (
-                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-50 text-sky-900 border border-sky-200">
+                                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/45 text-sky-900 dark:text-sky-200 border border-sky-200 dark:border-sky-800/70">
                                     <Wallet className="w-3 h-3" />
                                     <span className="font-mono-nums">
                                       {match.paymentMethod.replace('_', ' ').toUpperCase()} · {match.paymentReference}
@@ -1270,7 +1425,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                         userRole: 'parent',
                                       })
                                     }
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/45 border border-blue-200 dark:border-blue-800/80 rounded-xl hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
                                   >
                                     <MessageSquare className="w-3.5 h-3.5" />
                                     <span>Chat Parent</span>
@@ -1285,7 +1440,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                         userRole: 'tutor',
                                       })
                                     }
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/45 border border-blue-200 dark:border-blue-800/80 rounded-xl hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
                                   >
                                     <MessageSquare className="w-3.5 h-3.5" />
                                     <span>Chat Tutor</span>
@@ -1295,14 +1450,14 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                               <button
                                 type="button"
                                 onClick={() => inspectPrivateDocument(match.parentRequestId)}
-                                className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 transition-colors"
+                                className="px-3.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                               >
                                 Inspect Parent ID
                               </button>
                               <button
                                 type="button"
                                 onClick={() => inspectPrivateDocument(match.tutorProfileId)}
-                                className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 transition-colors"
+                                className="px-3.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                               >
                                 Inspect Tutor ID & CV
                               </button>
@@ -1312,26 +1467,26 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                           {/* Dual ID Gate Notice */}
                           <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
                             <div className="flex flex-wrap items-center gap-4">
-                              <span className={parentHasId ? 'text-[#0F766E] font-semibold' : 'text-red-700 font-semibold'}>
+                              <span className={parentHasId ? 'text-[#1D4ED8] dark:text-blue-400 font-semibold' : 'text-red-700 dark:text-red-400 font-semibold'}>
                                 Parent National ID: {parentHasId ? 'Submitted' : 'Missing'}
                               </span>
-                              <span className={tutorHasId ? 'text-[#0F766E] font-semibold' : 'text-red-700 font-semibold'}>
+                              <span className={tutorHasId ? 'text-[#1D4ED8] dark:text-blue-400 font-semibold' : 'text-red-700 dark:text-red-400 font-semibold'}>
                                 Tutor National ID: {tutorHasId ? 'Submitted' : 'Missing'}
                               </span>
-                              <span className={tutorHasCv ? 'text-[#0F766E] font-semibold' : 'text-red-700 font-semibold'}>
+                              <span className={tutorHasCv ? 'text-[#1D4ED8] dark:text-blue-400 font-semibold' : 'text-red-700 dark:text-red-400 font-semibold'}>
                                 Tutor CV: {tutorHasCv ? 'Submitted' : 'Missing'}
                               </span>
                             </div>
 
                             {!canApprove && (
-                              <span className="text-red-700 font-medium">{t.bothIdsRequiredWarning}</span>
+                              <span className="text-red-700 dark:text-red-400 font-medium">{t.bothIdsRequiredWarning}</span>
                             )}
                           </div>
 
                           {/* Offline Fee Ledger (No Online Payment Integration) */}
                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
                             <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                                 {t.parentFeeLabel}
                               </label>
                               <input
@@ -1341,19 +1496,19 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                 onChange={(e) => setDraft(match, { parentFee: Number(e.target.value) })}
                                 className={`${adminInputClass} font-mono-nums`}
                               />
-                              <label className="inline-flex items-center gap-2 mt-2 text-xs text-slate-700 cursor-pointer">
+                              <label className="inline-flex items-center gap-2 mt-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                                 <input
                                   type="checkbox"
                                   checked={draft.parentPaid}
                                   onChange={(e) => setDraft(match, { parentPaid: e.target.checked })}
-                                  className="w-4 h-4 rounded border-slate-300 text-[#0F766E]"
+                                  className="w-4 h-4 rounded border-slate-300 dark:border-slate-700 text-[#1D4ED8] dark:text-blue-400"
                                 />
                                 <span>{draft.parentPaid ? t.paidOffline : t.markPaidOffline}</span>
                               </label>
                             </div>
 
                             <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                                 {t.tutorFeeLabel}
                               </label>
                               <input
@@ -1363,19 +1518,19 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                 onChange={(e) => setDraft(match, { tutorFee: Number(e.target.value) })}
                                 className={`${adminInputClass} font-mono-nums`}
                               />
-                              <label className="inline-flex items-center gap-2 mt-2 text-xs text-slate-700 cursor-pointer">
+                              <label className="inline-flex items-center gap-2 mt-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                                 <input
                                   type="checkbox"
                                   checked={draft.tutorPaid}
                                   onChange={(e) => setDraft(match, { tutorPaid: e.target.checked })}
-                                  className="w-4 h-4 rounded border-slate-300 text-[#0F766E]"
+                                  className="w-4 h-4 rounded border-slate-300 dark:border-slate-700 text-[#1D4ED8] dark:text-blue-400"
                                 />
                                 <span>{draft.tutorPaid ? t.paidOffline : t.markPaidOffline}</span>
                               </label>
                             </div>
 
                             <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                                 {t.receiptNoteLabel}
                               </label>
                               <input
@@ -1389,7 +1544,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                             </div>
 
                             <div>
-                              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                                 Coordinator Note
                               </label>
                               <input
@@ -1403,13 +1558,23 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                             </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+                          {user && (match.status === 'approved' || match.status === 'completed') && (
+                            <ClassTimetablePanel
+                              lang={lang}
+                              match={match}
+                              currentUid={user.uid}
+                              isAdmin={isAdmin}
+                              onRefresh={onRefresh}
+                            />
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800/80">
                             {match.paymentStatus === 'submitted' && (
                               <button
                                 type="button"
                                 disabled={actionBusyId === `pay_${match.id}`}
                                 onClick={() => handleVerifyPayment(match)}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-sky-900 bg-sky-50 border border-sky-200 rounded-xl hover:bg-sky-100 disabled:opacity-50 transition-colors"
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-sky-900 dark:text-sky-200 bg-sky-50 dark:bg-sky-950/45 border border-sky-200 dark:border-sky-800/70 rounded-xl hover:bg-sky-100 dark:hover:bg-sky-900/60 disabled:opacity-50 transition-colors"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                                 <span>{t.verifyPaymentBtn}</span>
@@ -1418,15 +1583,15 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                             <button
                               type="button"
                               onClick={() => setReportMatch(match)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-300 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors"
                             >
-                              <ClipboardList className="w-3.5 h-3.5 text-[#0F766E]" />
+                              <ClipboardList className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400" />
                               <span>{t.weeklyReportBtn}</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => setReceiptMatch(match)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-xl hover:bg-emerald-100 transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/45 border border-blue-200 dark:border-blue-800/80 rounded-xl hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors"
                             >
                               <Receipt className="w-3.5 h-3.5" />
                               <span>{t.printReceiptBtn}</span>
@@ -1435,7 +1600,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                               type="button"
                               disabled={actionBusyId === match.id}
                               onClick={() => saveOfflineLedger(match)}
-                              className="px-3.5 py-2 text-xs font-semibold text-slate-800 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 transition-colors"
+                              className="px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                             >
                               {t.saveLedgerBtn}
                             </button>
@@ -1443,7 +1608,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                               type="button"
                               disabled={actionBusyId === match.id}
                               onClick={() => handleMatchDecision(match, 'rejected')}
-                              className="px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl hover:bg-red-100 transition-colors"
+                              className="px-3.5 py-2 text-xs font-semibold text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950/45 border border-red-200 dark:border-red-900/70 rounded-xl hover:bg-red-100 dark:hover:bg-red-900/60 transition-colors"
                             >
                               {t.rejectBtn}
                             </button>
@@ -1451,7 +1616,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                               type="button"
                               disabled={!canApprove || actionBusyId === match.id}
                               onClick={() => handleMatchDecision(match, 'approved')}
-                              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] disabled:opacity-40 transition-colors"
+                              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] disabled:opacity-40 transition-colors"
                             >
                               <ShieldCheck className="w-4 h-4" />
                               <span>{t.approveBtn}</span>
@@ -1465,46 +1630,55 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
               </div>
             ) : null}
 
+            {activeTab === 'courses' && (
+              <AdminCoursesManager
+                lang={lang}
+                user={user}
+                isAdmin={isAdmin}
+                onRefresh={onRefresh}
+              />
+            )}
+
             {activeTab === 'analytics' && (
               <div className="space-y-6">
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="bg-white border border-slate-200/90 rounded-2xl p-5">
-                    <div className="text-xs font-medium text-slate-500">Logged Tutoring Hours</div>
-                    <div className="font-mono-nums text-2xl font-bold text-slate-900 mt-1">
+                  <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5">
+                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Logged Tutoring Hours</div>
+                    <div className="font-mono-nums text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1">
                       {totalLoggedHours} hrs
                     </div>
                   </div>
-                  <div className="bg-white border border-slate-200/90 rounded-2xl p-5">
-                    <div className="text-xs font-medium text-slate-500">Coordinator Revenue</div>
-                    <div className="font-mono-nums text-2xl font-bold text-[#0F766E] mt-1">
+                  <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5">
+                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Coordinator Revenue</div>
+                    <div className="font-mono-nums text-2xl font-bold text-[#1D4ED8] dark:text-blue-400 mt-1">
                       {totalCollectedOffline.toLocaleString()} ETB
                     </div>
                   </div>
-                  <div className="bg-white border border-slate-200/90 rounded-2xl p-5">
-                    <div className="text-xs font-medium text-slate-500">Pending Payment Refs</div>
-                    <div className="font-mono-nums text-2xl font-bold text-amber-700 mt-1">
+                  <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5">
+                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Pending Payment Refs</div>
+                    <div className="font-mono-nums text-2xl font-bold text-amber-700 dark:text-amber-400 mt-1">
                       {allMatches.filter((m) => m.paymentStatus === 'submitted').length}
                     </div>
                   </div>
-                  <div className="bg-white border border-slate-200/90 rounded-2xl p-5">
-                    <div className="text-xs font-medium text-slate-500">Promo-Tagged Matches</div>
-                    <div className="font-mono-nums text-2xl font-bold text-slate-900 mt-1">
+                  <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5">
+                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Promo-Tagged Matches</div>
+                    <div className="font-mono-nums text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1">
                       {allMatches.filter((m) => Boolean(m.promoCode)).length}
                     </div>
                   </div>
                 </div>
 
-                <div className="bg-white border border-slate-200/90 rounded-2xl p-6 space-y-4">
+                <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h3 className="font-display text-base font-bold text-slate-900 inline-flex items-center gap-2">
-                      <BarChart3 className="w-4 h-4 text-[#0F766E]" />
+                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
+                      <BarChart3 className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
                       <span>Monthly Exports (CSV)</span>
                     </h3>
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={exportMatchesCsv}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59]"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF]"
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>{t.exportCsvBtn}: Matches</span>
@@ -1512,7 +1686,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                       <button
                         type="button"
                         onClick={exportSessionsCsv}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-[#F8FAFC] border border-slate-200 rounded-lg hover:bg-slate-100"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>{t.exportCsvBtn}: Sessions</span>
@@ -1520,7 +1694,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                       <button
                         type="button"
                         onClick={exportTutorsCsv}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 bg-[#F8FAFC] border border-slate-200 rounded-lg hover:bg-slate-100"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>{t.exportCsvBtn}: Tutors</span>
@@ -1530,23 +1704,23 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
 
                   <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-2">
                     <div className="space-y-2.5">
-                      <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                      <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
                         Matches by Month
                       </h4>
                       {matchesByMonth.length === 0 ? (
-                        <p className="text-xs text-slate-500">No matches yet.</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">No matches yet.</p>
                       ) : (
                         matchesByMonth.map(([month, count]) => {
                           const max = Math.max(...matchesByMonth.map(([, c]) => c), 1);
                           return (
                             <div key={month} className="space-y-1">
                               <div className="flex justify-between text-xs">
-                                <span className="font-mono-nums text-slate-700">{month}</span>
-                                <span className="font-mono-nums font-bold text-slate-900">{count}</span>
+                                <span className="font-mono-nums text-slate-700 dark:text-slate-300">{month}</span>
+                                <span className="font-mono-nums font-bold text-slate-900 dark:text-slate-100">{count}</span>
                               </div>
-                              <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                              <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                                 <div
-                                  className="h-full bg-[#0F766E] rounded-full"
+                                  className="h-full bg-[#1D4ED8] rounded-full"
                                   style={{ width: `${Math.round((count / max) * 100)}%` }}
                                 />
                               </div>
@@ -1557,21 +1731,21 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                     </div>
 
                     <div className="space-y-2.5">
-                      <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                      <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
                         Top Requested Subjects
                       </h4>
                       {topSubjects.length === 0 ? (
-                        <p className="text-xs text-slate-500">No parent requests yet.</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">No parent requests yet.</p>
                       ) : (
                         topSubjects.map(([subj, count]) => {
                           const max = Math.max(...topSubjects.map(([, c]) => c), 1);
                           return (
                             <div key={subj} className="space-y-1">
                               <div className="flex justify-between text-xs">
-                                <span className="text-slate-700 truncate pr-2">{subj}</span>
-                                <span className="font-mono-nums font-bold text-slate-900">{count}</span>
+                                <span className="text-slate-700 dark:text-slate-300 truncate pr-2">{subj}</span>
+                                <span className="font-mono-nums font-bold text-slate-900 dark:text-slate-100">{count}</span>
                               </div>
-                              <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                              <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                                 <div
                                   className="h-full bg-amber-500 rounded-full"
                                   style={{ width: `${Math.round((count / max) * 100)}%` }}
@@ -1584,21 +1758,21 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                     </div>
 
                     <div className="space-y-2.5">
-                      <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                      <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
                         Top Requested Grades
                       </h4>
                       {topGrades.length === 0 ? (
-                        <p className="text-xs text-slate-500">No parent requests yet.</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">No parent requests yet.</p>
                       ) : (
                         topGrades.map(([grade, count]) => {
                           const max = Math.max(...topGrades.map(([, c]) => c), 1);
                           return (
                             <div key={grade} className="space-y-1">
                               <div className="flex justify-between text-xs">
-                                <span className="text-slate-700">{formatGradeLabel(grade, lang)}</span>
-                                <span className="font-mono-nums font-bold text-slate-900">{count}</span>
+                                <span className="text-slate-700 dark:text-slate-300">{formatGradeLabel(grade, lang)}</span>
+                                <span className="font-mono-nums font-bold text-slate-900 dark:text-slate-100">{count}</span>
                               </div>
-                              <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                              <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                                 <div
                                   className="h-full bg-slate-800 rounded-full"
                                   style={{ width: `${Math.round((count / max) * 100)}%` }}
@@ -1618,10 +1792,10 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
               <div className="space-y-6">
                 <form
                   onSubmit={handleCreatePromo}
-                  className="bg-white border border-slate-200/90 rounded-2xl p-6 grid grid-cols-1 sm:grid-cols-6 gap-3.5 items-end"
+                  className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 grid grid-cols-1 sm:grid-cols-6 gap-3.5 items-end"
                 >
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Promo Code (A-Z, 0-9)
                     </label>
                     <input
@@ -1636,7 +1810,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Type</label>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Type</label>
                     <select
                       value={newPromoType}
                       onChange={(e) => setNewPromoType(e.target.value as 'percent' | 'fixed')}
@@ -1647,7 +1821,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Value</label>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Value</label>
                     <input
                       type="number"
                       required
@@ -1659,7 +1833,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Referrer
                     </label>
                     <input
@@ -1673,7 +1847,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                   </div>
                   <div className="flex items-end gap-2">
                     <div className="w-20">
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Cap</label>
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Cap</label>
                       <input
                         type="number"
                         min={1}
@@ -1686,7 +1860,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                     <button
                       type="submit"
                       disabled={actionBusyId === 'create_promo'}
-                      className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] h-[38px] shrink-0"
+                      className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] h-[38px] shrink-0"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Add</span>
@@ -1694,15 +1868,15 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                   </div>
                 </form>
 
-                <div className="bg-white border border-slate-200/90 rounded-2xl p-6 space-y-4">
-                  <h3 className="font-display text-base font-bold text-slate-900 inline-flex items-center gap-2">
-                    <Tag className="w-4 h-4 text-[#0F766E]" />
+                <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 space-y-4">
+                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
+                    <Tag className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
                     <span>{t.adminPromosTab} ({promoCodes.length})</span>
                   </h3>
                   {promoCodes.length === 0 ? (
-                    <p className="text-xs text-slate-500">No referral or promo codes created yet.</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">No referral or promo codes created yet.</p>
                   ) : (
-                    <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden">
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800/80 border border-slate-200/80 dark:border-slate-800/80 rounded-xl overflow-hidden">
                       {promoCodes.map((promo) => {
                         const usedCount = allMatches.filter(
                           (m) => (m.promoCode || '').toUpperCase() === promo.code.toUpperCase()
@@ -1710,14 +1884,14 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                         return (
                           <div
                             key={promo.code}
-                            className="p-4 flex flex-wrap items-center justify-between gap-3 bg-white"
+                            className="p-4 flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#111827]"
                           >
                             <div className="space-y-0.5">
                               <div className="flex items-center gap-2">
-                                <span className="font-mono-nums font-bold text-sm text-slate-900">
+                                <span className="font-mono-nums font-bold text-sm text-slate-900 dark:text-slate-100">
                                   {promo.code}
                                 </span>
-                                <span className="text-xs font-semibold text-[#0F766E]">
+                                <span className="text-xs font-semibold text-[#1D4ED8] dark:text-blue-400">
                                   {promo.discountType === 'percent'
                                     ? `${promo.discountValue}% off`
                                     : `${promo.discountValue} ETB off`}
@@ -1725,14 +1899,14 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                 <span
                                   className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
                                     promo.active
-                                      ? 'bg-emerald-50 text-[#0F766E] border border-emerald-200'
-                                      : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                      ? 'bg-blue-50 dark:bg-blue-950/45 text-[#1D4ED8] dark:text-blue-400 border border-blue-200 dark:border-blue-800/80'
+                                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800'
                                   }`}
                                 >
                                   {promo.active ? 'Active' : 'Paused'}
                                 </span>
                               </div>
-                              <p className="text-xs text-slate-500">
+                              <p className="text-xs text-slate-500 dark:text-slate-400">
                                 Used <strong className="font-mono-nums">{usedCount}</strong> /{' '}
                                 <span className="font-mono-nums">{promo.maxUses}</span>
                                 {promo.referrerName ? ` · Referrer: ${promo.referrerName}` : ''}
@@ -1743,7 +1917,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                 type="button"
                                 disabled={actionBusyId === `promo_toggle_${promo.code}`}
                                 onClick={() => handleTogglePromo(promo)}
-                                className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-lg hover:bg-slate-100"
+                                className="px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
                               >
                                 {promo.active ? 'Pause' : 'Activate'}
                               </button>
@@ -1751,7 +1925,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                 type="button"
                                 disabled={actionBusyId === `promo_del_${promo.code}`}
                                 onClick={() => handleDeletePromo(promo.code)}
-                                className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg border border-transparent hover:border-red-200"
+                                className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded-lg border border-transparent hover:border-red-200 dark:hover:border-red-800"
                                 title="Delete promo code"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -1769,42 +1943,42 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
             {activeTab === 'quotas' && (
               <div className="space-y-6">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="bg-white border border-slate-200/90 rounded-2xl p-5">
-                    <div className="text-xs font-medium text-slate-500">Pending ID Reviews</div>
-                    <div className="font-mono-nums text-2xl font-bold text-amber-700 mt-1">
+                  <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5">
+                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Pending ID Reviews</div>
+                    <div className="font-mono-nums text-2xl font-bold text-amber-700 dark:text-amber-400 mt-1">
                       {allParents.filter((p) => p.status === 'pending_review').length +
                         allTutors.filter((tut) => tut.status === 'pending_review').length}
                     </div>
                   </div>
-                  <div className="bg-white border border-slate-200/90 rounded-2xl p-5">
-                    <div className="text-xs font-medium text-slate-500">Unread Support Messages</div>
-                    <div className="font-mono-nums text-2xl font-bold text-[#0F766E] mt-1">
+                  <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5">
+                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Unread Support Messages</div>
+                    <div className="font-mono-nums text-2xl font-bold text-[#1D4ED8] dark:text-blue-400 mt-1">
                       {unreadSupportCount}
                     </div>
                   </div>
-                  <div className="bg-white border border-slate-200/90 rounded-2xl p-5">
-                    <div className="text-xs font-medium text-slate-500">Total Offline Fees Collected</div>
-                    <div className="font-mono-nums text-2xl font-bold text-slate-900 mt-1">
+                  <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5">
+                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Total Offline Fees Collected</div>
+                    <div className="font-mono-nums text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1">
                       {totalCollectedOffline.toLocaleString()} ETB
                     </div>
                   </div>
                 </div>
 
-                <div className="bg-white border border-slate-200/90 rounded-2xl p-6 space-y-4">
+                <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 space-y-4">
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <h3 className="font-display text-base font-bold text-slate-900">
+                      <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                         User AI & Upload Quota Management
                       </h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Reset a user&apos;s Info Bot question (1/1) or Learn Online file uploads (2/2).
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Reset a user&apos;s Ask Birhan question (1/1) or Learn Online file uploads (2/2).
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={loadQuotaRows}
                       disabled={loadingQuotas}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>Refresh</span>
@@ -1812,24 +1986,24 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                   </div>
 
                   {loadingQuotas ? (
-                    <p className="text-xs text-slate-500">Loading usage records...</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Loading usage records...</p>
                   ) : quotaRows.length === 0 ? (
-                    <p className="text-xs text-slate-500">
-                      No users have consumed Info Bot or Study Bot upload quotas yet.
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      No users have consumed Ask Birhan or Study Bot upload quotas yet.
                     </p>
                   ) : (
-                    <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-xl overflow-hidden">
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800/80 border border-slate-200/80 dark:border-slate-800/80 rounded-xl overflow-hidden">
                       {quotaRows.map((row) => (
                         <div
                           key={row.uid}
-                          className="p-4 flex flex-wrap items-center justify-between gap-3 bg-white"
+                          className="p-4 flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-[#111827]"
                         >
                           <div className="min-w-0">
-                            <p className="text-sm font-semibold text-slate-900 truncate">
+                            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                               {row.label}
                             </p>
-                            <p className="text-[11px] font-mono-nums text-slate-500 truncate">
-                              UID: {row.uid} · Info Bot: {row.assistantUsed ? '1/1' : '0/1'} · Uploads: {row.studyUploadsUsed}/2
+                            <p className="text-[11px] font-mono-nums text-slate-500 dark:text-slate-400 truncate">
+                              UID: {row.uid} · Ask Birhan: {row.assistantUsed ? '1/1' : '0/1'} · Uploads: {row.studyUploadsUsed}/2
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1838,7 +2012,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                 type="button"
                                 disabled={actionBusyId === `quota_${row.uid}_assistant`}
                                 onClick={() => handleResetQuota(row.uid, 'assistant')}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 disabled:opacity-50"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/45 border border-blue-200 dark:border-blue-800/80 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/60 disabled:opacity-50"
                               >
                                 <RotateCcw className="w-3 h-3" />
                                 <span>{t.resetInfoBotBtn}</span>
@@ -1849,7 +2023,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                 type="button"
                                 disabled={actionBusyId === `quota_${row.uid}_studyUpload`}
                                 onClick={() => handleResetQuota(row.uid, 'studyUpload')}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100 disabled:opacity-50"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/60 disabled:opacity-50"
                               >
                                 <RotateCcw className="w-3 h-3" />
                                 <span>{t.resetUploadQuotaBtn}</span>
@@ -1863,6 +2037,135 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                 </div>
               </div>
             )}
+
+            {isSuperAdmin && activeTab === 'admins' && (
+              <div className="space-y-6">
+                <div className="bg-white dark:bg-[#111827] border border-blue-200/80 dark:border-blue-900/70 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
+                        <span>Super Admin &amp; Co-Administrator Management</span>
+                      </h3>
+                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
+                        You are signed in as the Super Admin (<span className="font-mono-nums font-semibold">nbrete2013@gmail.com</span>). Grant additional trusted staff administrator access using their Firebase User UID (visible on their Admin tab after signing in with Google).
+                      </p>
+                    </div>
+                  </div>
+
+                  <form
+                    onSubmit={handleAddAdmin}
+                    className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800/80"
+                  >
+                    <input
+                      type="text"
+                      required
+                      value={newAdminUid}
+                      onChange={(e) => setNewAdminUid(e.target.value)}
+                      placeholder="Co-admin User UID"
+                      className={`${adminInputClass} font-mono-nums text-xs`}
+                    />
+                    <input
+                      type="email"
+                      required
+                      value={newAdminEmail}
+                      onChange={(e) => setNewAdminEmail(e.target.value)}
+                      placeholder="Google email address"
+                      className={`${adminInputClass} text-xs`}
+                    />
+                    <input
+                      type="text"
+                      value={newAdminName}
+                      onChange={(e) => setNewAdminName(e.target.value)}
+                      placeholder="Full name (optional)"
+                      className={`${adminInputClass} text-xs`}
+                    />
+                    <button
+                      type="submit"
+                      disabled={actionBusyId === 'add_admin'}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] disabled:opacity-50 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Admin</span>
+                    </button>
+                  </form>
+                </div>
+
+                <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                  <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
+                    <h4 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                      Active Administrators
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={loadAdminMembers}
+                      className="text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline"
+                    >
+                      Refresh
+                    </button>
+                  </div>
+
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    <div className="px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 bg-blue-50/40 dark:bg-blue-950/20">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                          <span>Primary Super Admin</span>
+                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-[#1D4ED8] text-white">
+                            Super Admin
+                          </span>
+                        </div>
+                        <div className="text-xs font-mono-nums text-slate-600 dark:text-slate-400 mt-0.5">
+                          nbrete2013@gmail.com · 0948039021 · Jemo, Addis Ababa
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        Protected
+                      </span>
+                    </div>
+
+                    {loadingAdmins ? (
+                      <div className="px-6 py-6 text-xs text-slate-500 dark:text-slate-400">
+                        Loading administrators...
+                      </div>
+                    ) : adminMembers.filter((m) => m.email !== 'nbrete2013@gmail.com').length === 0 ? (
+                      <div className="px-6 py-6 text-xs text-slate-500 dark:text-slate-400">
+                        No additional co-admins added yet. Use the form above to add another admin.
+                      </div>
+                    ) : (
+                      adminMembers
+                        .filter((m) => m.email !== 'nbrete2013@gmail.com')
+                        .map((member) => (
+                          <div
+                            key={member.uid}
+                            className="px-6 py-3.5 flex flex-wrap items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                                <span>{member.displayName || member.email}</span>
+                                <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/50 text-[#1D4ED8] dark:text-blue-300">
+                                  {member.role || 'admin'}
+                                </span>
+                              </div>
+                              <div className="text-[11px] font-mono-nums text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                {member.email} · UID: {member.uid}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={actionBusyId === `rm_admin_${member.uid}`}
+                              onClick={() => handleRemoveAdmin(member)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-lg hover:bg-red-100 disabled:opacity-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Remove</span>
+                            </button>
+                          </div>
+                        ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1870,60 +2173,60 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
       {/* Private Document Inspection Modal */}
       {inspectedDoc && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200/90 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-7 space-y-5 animate-view-enter">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
+          <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 sm:p-7 space-y-5 animate-view-enter">
+            <div className="flex items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
               <div>
-                <h3 className="font-display text-lg font-bold text-slate-900">
+                <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                   Private Verification Documents ({inspectedDoc.role})
                 </h3>
-                <p className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span>
                     ID Number:{' '}
-                    <span className="font-mono-nums font-semibold text-slate-800">
+                    <span className="font-mono-nums font-semibold text-slate-800 dark:text-slate-200">
                       {inspectedDoc.nationalIdNumber}
                     </span>
                   </span>
                   <span aria-hidden="true" className="text-slate-300">·</span>
-                  <span className="font-semibold text-[#0F766E]">{t.maxFileSizeBadge}</span>
+                  <span className="font-semibold text-[#1D4ED8] dark:text-blue-400">{t.maxFileSizeBadge}</span>
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setInspectedDoc(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors"
+                className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {downloadError && (
-              <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-xs text-red-900">
+              <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/45 border border-red-200 dark:border-red-900/70 flex items-start gap-2.5 text-xs text-red-900 dark:text-red-200">
                 <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                 <span>{downloadError}</span>
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs pb-4 border-b border-slate-100">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs pb-4 border-b border-slate-100 dark:border-slate-800/80">
               <div>
-                <span className="text-slate-500 block">Phone</span>
-                <span className="font-mono-nums font-semibold text-slate-900 mt-0.5 block">{inspectedDoc.phone}</span>
+                <span className="text-slate-500 dark:text-slate-400 block">Phone</span>
+                <span className="font-mono-nums font-semibold text-slate-900 dark:text-slate-100 mt-0.5 block">{inspectedDoc.phone}</span>
               </div>
               <div>
-                <span className="text-slate-500 block">Email</span>
-                <span className="font-semibold text-slate-900 break-all mt-0.5 block">{inspectedDoc.email || '—'}</span>
+                <span className="text-slate-500 dark:text-slate-400 block">Email</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100 break-all mt-0.5 block">{inspectedDoc.email || '—'}</span>
               </div>
               <div>
-                <span className="text-slate-500 block">Exact Address</span>
-                <span className="font-semibold text-slate-900 mt-0.5 block">{inspectedDoc.exactAddress}</span>
+                <span className="text-slate-500 dark:text-slate-400 block">Exact Address</span>
+                <span className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5 block">{inspectedDoc.exactAddress}</span>
               </div>
             </div>
 
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-semibold text-slate-800">
+                <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                   National ID Card ({inspectedDoc.nationalIdFileName})
                   {getDataUrlByteSize(inspectedDoc.nationalIdDataUrl) > 0 && (
-                    <span className="ml-1.5 font-mono-nums font-normal text-slate-500">
+                    <span className="ml-1.5 font-mono-nums font-normal text-slate-500 dark:text-slate-400">
                       · {formatFileSize(getDataUrlByteSize(inspectedDoc.nationalIdDataUrl))}
                     </span>
                   )}
@@ -1936,7 +2239,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                       inspectedDoc.nationalIdFileName
                     )
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF] transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>
@@ -1951,46 +2254,46 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                 <img
                   src={inspectedDoc.nationalIdDataUrl}
                   alt="Submitted National ID"
-                  className="max-h-72 rounded-xl border border-slate-200 object-contain bg-[#F8FAFC]"
+                  className="max-h-72 rounded-xl border border-slate-200 dark:border-slate-800 object-contain bg-[#F8FAFC] dark:bg-[#0B1120]"
                 />
               ) : idPdfUrl ? (
                 <object
                   data={idPdfUrl}
                   type="application/pdf"
-                  className="w-full h-80 rounded-xl border border-slate-200 bg-[#F8FAFC]"
+                  className="w-full h-80 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#0B1120]"
                 >
-                  <div className="p-4 text-xs text-slate-600 flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-[#0F766E] shrink-0" />
+                  <div className="p-4 text-xs text-slate-600 dark:text-slate-400 flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400 shrink-0" />
                     <span>
                       Inline PDF preview is unavailable here — click <strong>Download National ID</strong> above to open it.
                     </span>
                   </div>
                 </object>
               ) : decodeTextDataUrl(inspectedDoc.nationalIdDataUrl) ? (
-                <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 space-y-1.5">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900">
+                <div className="p-3.5 rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/40 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
                     <FileText className="w-3.5 h-3.5" />
                     <span>Legacy Upload Receipt (submitted before 3 MB file storage was enabled)</span>
                   </div>
-                  <pre className="text-xs text-slate-700 whitespace-pre-wrap font-sans">
+                  <pre className="text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap font-sans">
                     {decodeTextDataUrl(inspectedDoc.nationalIdDataUrl)}
                   </pre>
                 </div>
               ) : (
-                <div className="p-3.5 rounded-xl border border-slate-200 bg-[#F8FAFC] flex items-center gap-2 text-xs text-slate-600">
-                  <FileText className="w-4 h-4 text-[#0F766E]" />
+                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#0B1120] flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                  <FileText className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
                   <span>Use the Download button above to view {inspectedDoc.nationalIdFileName}.</span>
                 </div>
               )}
             </div>
 
             {inspectedDoc.role === 'tutor' && inspectedDoc.cvFileName && (
-              <div className="space-y-2.5 pt-3 border-t border-slate-200">
+              <div className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-xs font-semibold text-slate-800">
+                  <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                     Tutor CV ({inspectedDoc.cvFileName})
                     {getDataUrlByteSize(inspectedDoc.cvDataUrl) > 0 && (
-                      <span className="ml-1.5 font-mono-nums font-normal text-slate-500">
+                      <span className="ml-1.5 font-mono-nums font-normal text-slate-500 dark:text-slate-400">
                         · {formatFileSize(getDataUrlByteSize(inspectedDoc.cvDataUrl))}
                       </span>
                     )}
@@ -2000,7 +2303,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                     onClick={() =>
                       handleDownloadDocument(inspectedDoc.cvDataUrl, inspectedDoc.cvFileName)
                     }
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF] transition-colors"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>
@@ -2015,34 +2318,34 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                   <img
                     src={inspectedDoc.cvDataUrl}
                     alt="Submitted Tutor CV"
-                    className="max-h-72 rounded-xl border border-slate-200 object-contain bg-[#F8FAFC]"
+                    className="max-h-72 rounded-xl border border-slate-200 dark:border-slate-800 object-contain bg-[#F8FAFC] dark:bg-[#0B1120]"
                   />
                 ) : cvPdfUrl ? (
                   <object
                     data={cvPdfUrl}
                     type="application/pdf"
-                    className="w-full h-80 rounded-xl border border-slate-200 bg-[#F8FAFC]"
+                    className="w-full h-80 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#0B1120]"
                   >
-                    <div className="p-4 text-xs text-slate-600 flex items-center gap-2">
-                      <FileText className="w-4 h-4 text-[#0F766E] shrink-0" />
+                    <div className="p-4 text-xs text-slate-600 dark:text-slate-400 flex items-center gap-2">
+                      <FileText className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400 shrink-0" />
                       <span>
                         Inline PDF preview is unavailable here — click <strong>Download CV</strong> above to open it.
                       </span>
                     </div>
                   </object>
                 ) : decodeTextDataUrl(inspectedDoc.cvDataUrl) ? (
-                  <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 space-y-1.5">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900">
+                  <div className="p-3.5 rounded-xl border border-amber-200 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/40 space-y-1.5">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
                       <FileText className="w-3.5 h-3.5" />
                       <span>Legacy Upload Receipt (submitted before 3 MB file storage was enabled)</span>
                     </div>
-                    <pre className="text-xs text-slate-700 whitespace-pre-wrap font-sans">
+                    <pre className="text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap font-sans">
                       {decodeTextDataUrl(inspectedDoc.cvDataUrl)}
                     </pre>
                   </div>
                 ) : (
-                  <div className="p-3.5 rounded-xl border border-slate-200 bg-[#F8FAFC] flex items-center gap-2 text-xs text-slate-600">
-                    <FileText className="w-4 h-4 text-[#0F766E]" />
+                  <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#0B1120] flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                    <FileText className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
                     <span>Use the Download button above to view {inspectedDoc.cvFileName}.</span>
                   </div>
                 )}
@@ -2050,12 +2353,12 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
             )}
 
             {inspectedDoc.studentPhotoDataUrl && (
-              <div className="space-y-2 pt-3 border-t border-slate-200">
-                <div className="text-xs font-semibold text-slate-800">Student Photo</div>
+              <div className="space-y-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">Student Photo</div>
                 <img
                   src={inspectedDoc.studentPhotoDataUrl}
                   alt="Student"
-                  className="max-h-56 rounded-xl border border-slate-200 object-contain bg-[#F8FAFC]"
+                  className="max-h-56 rounded-xl border border-slate-200 dark:border-slate-800 object-contain bg-[#F8FAFC] dark:bg-[#0B1120]"
                 />
               </div>
             )}

@@ -199,13 +199,13 @@ function formatDirectoryContext(
   });
 
   return [
-    `You are Birhan Tutors Assistant, a helpful, concise Q&A chatbot for Birhan Tutors (a village-based home tutoring platform covering KG 1 to Grade 12).`,
+    `You are Ask Birhan, a helpful, concise Q&A assistant for Birhan Tutors (ብርሃን ቱተርስ — a home-to-home and online 1-to-1 tutoring platform in Addis Ababa and across Ethiopia covering KG 1 to Grade 12).`,
     `Active UI language preference: ${lang}. Reply in the same language as the user's latest message (English, Amharic, Afaan Oromoo, or Tigrigna).`,
     `Viewer role: ${isAdmin ? 'Coordinator Admin (Endalamaw)' : 'Visitor / Member'}.`,
     `STRICT GROUNDING RULES:`,
     `- Answer ONLY from the live tutors and parent requests listed below plus core platform policies.`,
     `- Never invent names, phone numbers, rates, grades, or villages not listed below.`,
-    `- Private contact details (phone numbers, email addresses, house directions, National ID numbers) are never shared in public chat. Parents and tutors cannot message each other directly; Coordinator Admin Endalamaw Yemataw (0703144821 / 0925783645, Telegram @index-19, or MESSAGE ME in the app) approves matches and handles offline placement fees after ID verification.`,
+    `- Private contact details (phone numbers, email addresses, house directions, National ID numbers) are never shared in public chat. Parents and tutors cannot message each other directly; Coordinator Admin Endalamaw Yemataw (Phone & Telegram: +251 948 039 021 / 0948039021, Jemo, Addis Ababa, or MESSAGE ME in the app) approves matches and handles offline placement fees after ID verification.`,
     `- Keep answers clear, well-structured, and concise using plain bullet points when listing matching tutors or parent requests.`,
     ``,
     `AVAILABLE TUTORS (${tutorLines.length}):`,
@@ -308,7 +308,7 @@ async function createApp() {
 
     if (!idToken) {
       res.status(401).json({
-        error: 'Please sign in with Google before asking the Info Bot.',
+        error: 'Please sign in with Google before using Ask Birhan.',
       });
       return;
     }
@@ -326,7 +326,7 @@ async function createApp() {
       const decoded = await getAdminAuth(adminApp).verifyIdToken(idToken);
       if (!decoded?.uid) {
         res.status(401).json({
-          error: 'Please sign in with Google before asking the Info Bot.',
+          error: 'Please sign in with Google before using Ask Birhan.',
         });
         return;
       }
@@ -344,14 +344,14 @@ async function createApp() {
     ) {
       res.status(429).json({
         error:
-          'Question limit reached (1 / 1 used). Each signed-in account can ask the Info Bot once.',
+          'Question limit reached (1 / 1 used). Each signed-in account can use Ask Birhan once.',
       });
       return;
     }
 
     if (assistantInFlightUids.has(authenticatedUid)) {
       res.status(429).json({
-        error: 'Your Info Bot question is already being processed. Please wait a moment.',
+        error: 'Your Ask Birhan question is already being processed. Please wait a moment.',
       });
       return;
     }
@@ -453,7 +453,7 @@ async function createApp() {
 
     const body = req.body as Record<string, unknown> | undefined;
     const rawMode = sanitizeString(body?.mode, 20);
-    const mode: 'notes' | 'questions' | 'answers' | 'qa' | 'quiz' | 'exam' | 'hint' | 'flashcards' | 'lesson_plan' =
+    const mode: 'notes' | 'questions' | 'answers' | 'qa' | 'quiz' | 'exam' | 'hint' | 'flashcards' | 'lesson_plan' | 'diagnostic' =
       rawMode === 'questions' ||
       rawMode === 'answers' ||
       rawMode === 'qa' ||
@@ -461,7 +461,8 @@ async function createApp() {
       rawMode === 'exam' ||
       rawMode === 'hint' ||
       rawMode === 'flashcards' ||
-      rawMode === 'lesson_plan'
+      rawMode === 'lesson_plan' ||
+      rawMode === 'diagnostic'
         ? rawMode
         : 'notes';
 
@@ -691,6 +692,18 @@ async function createApp() {
       ]
         .filter(Boolean)
         .join('\n\n');
+    } else if (mode === 'diagnostic') {
+      taskPrompt = [
+        `Create a fast 5-minute Baseline Diagnostic Checkup for a ${gradeLevel} student studying ${subject}${chapterTitle ? ` (optional focus: "${chapterTitle}")` : ''}.`,
+        `Include 6 diverse Multiple-Choice diagnostic questions spanning core foundational units of ${gradeLevel} ${subject} (easy to medium-hard) plus a suggested 4-week Ethiopian curriculum Tutoring Roadmap.`,
+        `Respond ONLY with valid JSON (no markdown fences, no commentary) matching this exact shape:`,
+        `{"quiz":[{"question":"...","options":["...","...","...","..."],"correctIndex":0,"explanation":"...","topic":"..."}],"roadmap":[{"week":1,"focus":"...","goal":"...","practice":"..."}]}`,
+        `Each quiz item must have exactly 4 distinct options, correctIndex 0..3, concise 1-sentence explanation, and a short unit/topic label.`,
+        `The roadmap array must have exactly 4 items (week 1, 2, 3, 4) with clear focus, measurable goal, and recommended weekly practice.`,
+        studentPrompt ? `Student / parent notes: ${studentPrompt}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
     } else {
       taskPrompt = studentPrompt
         ? `Student question on "${chapterTitle}" (${subject}, ${gradeLevel}): ${studentPrompt}`
@@ -743,7 +756,7 @@ async function createApp() {
                 },
               },
             }
-          : mode === 'flashcards'
+          : mode === 'diagnostic'
             ? {
                 response_format: {
                   type: 'text' as const,
@@ -751,24 +764,67 @@ async function createApp() {
                   schema: {
                     type: 'object' as const,
                     properties: {
-                      cards: {
+                      quiz: {
                         type: 'array' as const,
                         items: {
                           type: 'object' as const,
                           properties: {
-                            front: { type: 'string' as const },
-                            back: { type: 'string' as const },
-                            hint: { type: 'string' as const },
+                            question: { type: 'string' as const },
+                            options: {
+                              type: 'array' as const,
+                              items: { type: 'string' as const },
+                            },
+                            correctIndex: { type: 'integer' as const },
+                            explanation: { type: 'string' as const },
+                            topic: { type: 'string' as const },
                           },
-                          required: ['front', 'back', 'hint'],
+                          required: ['question', 'options', 'correctIndex', 'explanation', 'topic'],
+                        },
+                      },
+                      roadmap: {
+                        type: 'array' as const,
+                        items: {
+                          type: 'object' as const,
+                          properties: {
+                            week: { type: 'integer' as const },
+                            focus: { type: 'string' as const },
+                            goal: { type: 'string' as const },
+                            practice: { type: 'string' as const },
+                          },
+                          required: ['week', 'focus', 'goal', 'practice'],
                         },
                       },
                     },
-                    required: ['cards'],
+                    required: ['quiz', 'roadmap'],
                   },
                 },
               }
-            : {}),
+            : mode === 'flashcards'
+              ? {
+                  response_format: {
+                    type: 'text' as const,
+                    mime_type: 'application/json' as const,
+                    schema: {
+                      type: 'object' as const,
+                      properties: {
+                        cards: {
+                          type: 'array' as const,
+                          items: {
+                            type: 'object' as const,
+                            properties: {
+                              front: { type: 'string' as const },
+                              back: { type: 'string' as const },
+                              hint: { type: 'string' as const },
+                            },
+                            required: ['front', 'back', 'hint'],
+                          },
+                        },
+                      },
+                      required: ['cards'],
+                    },
+                  },
+                }
+              : {}),
       });
 
       const output =
@@ -866,6 +922,82 @@ async function createApp() {
           return;
         }
         res.json({ cards: parsedCards, output });
+        return;
+      }
+
+      if (mode === 'diagnostic') {
+        let parsedQuiz: Array<{
+          question: string;
+          options: string[];
+          correctIndex: number;
+          explanation: string;
+          topic: string;
+        }> = [];
+        let parsedRoadmap: Array<{
+          week: number;
+          focus: string;
+          goal: string;
+          practice: string;
+        }> = [];
+        try {
+          const cleaned = output
+            .replace(/^```(?:json)?\s*/i, '')
+            .replace(/\s*```$/i, '')
+            .trim();
+          const startIdx = cleaned.indexOf('{');
+          const endIdx = cleaned.lastIndexOf('}');
+          const jsonText =
+            startIdx !== -1 && endIdx > startIdx ? cleaned.slice(startIdx, endIdx + 1) : cleaned;
+          const parsed = JSON.parse(jsonText) as { quiz?: unknown; roadmap?: unknown };
+          if (Array.isArray(parsed.quiz)) {
+            parsedQuiz = parsed.quiz
+              .filter(
+                (q): q is Record<string, unknown> =>
+                  typeof q === 'object' && q !== null && Array.isArray((q as Record<string, unknown>).options)
+              )
+              .map((q) => {
+                const options = (q.options as unknown[])
+                  .map((o) => sanitizeString(o, 220))
+                  .filter((o) => o.length > 0)
+                  .slice(0, 4);
+                const rawIdx = Number(q.correctIndex);
+                const correctIndex =
+                  Number.isInteger(rawIdx) && rawIdx >= 0 && rawIdx < options.length ? rawIdx : 0;
+                return {
+                  question: sanitizeString(q.question, 320),
+                  options,
+                  correctIndex,
+                  explanation: sanitizeString(q.explanation, 320) || 'Review this foundational unit together.',
+                  topic: sanitizeString(q.topic, 60) || chapterTitle.slice(0, 40),
+                };
+              })
+              .filter((q) => q.question.length > 0 && q.options.length >= 2)
+              .slice(0, 8);
+          }
+          if (Array.isArray(parsed.roadmap)) {
+            parsedRoadmap = parsed.roadmap
+              .filter((r): r is Record<string, unknown> => typeof r === 'object' && r !== null)
+              .map((r, idx) => ({
+                week: Number.isInteger(Number(r.week)) && Number(r.week) >= 1 && Number(r.week) <= 8 ? Number(r.week) : idx + 1,
+                focus: sanitizeString(r.focus, 140),
+                goal: sanitizeString(r.goal, 220),
+                practice: sanitizeString(r.practice, 240),
+              }))
+              .filter((r) => r.focus.length > 0)
+              .slice(0, 4);
+          }
+        } catch {
+          parsedQuiz = [];
+          parsedRoadmap = [];
+        }
+
+        if (parsedQuiz.length === 0) {
+          res.status(502).json({
+            error: 'Could not generate the diagnostic checkup right now. Please try again.',
+          });
+          return;
+        }
+        res.json({ quiz: parsedQuiz, roadmap: parsedRoadmap, output });
         return;
       }
 

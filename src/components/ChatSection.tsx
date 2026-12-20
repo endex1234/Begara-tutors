@@ -85,6 +85,15 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
     if (initialTarget) {
       setSelectedTarget(initialTarget);
     }
+    try {
+      const prefill = sessionStorage.getItem('birhan_chat_prefill');
+      if (prefill) {
+        setDraftText(prefill.slice(0, 1200));
+        sessionStorage.removeItem('birhan_chat_prefill');
+      }
+    } catch {
+      // Ignore storage errors
+    }
   }, [initialTarget]);
 
   // Default selection when logged in: Coordinator Support ONLY
@@ -419,7 +428,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
   const roleBadge = (role: ChatSenderRole) => {
     if (role === 'admin') {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#0F766E] text-white">
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#1D4ED8] text-white">
           <ShieldCheck className="w-3 h-3" />
           <span>{t.chatRoleAdmin}</span>
         </span>
@@ -433,21 +442,21 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-100 text-amber-900">
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200">
         <span>{t.chatRoleParent}</span>
       </span>
     );
   };
 
   return (
-    <section id="messages" className="py-10 lg:py-14 bg-[#F8FAFC] border-b border-slate-200">
+    <section id="messages" className="py-10 lg:py-14 bg-[#F8FAFC] dark:bg-[#0B1120] border-b border-slate-200 dark:border-slate-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {onBack && (
-          <div className="pb-6 mb-6 border-b border-slate-200/80">
+          <div className="pb-6 mb-6 border-b border-slate-200/80 dark:border-slate-800/80">
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors"
+              className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>{t.backToHome}</span>
@@ -456,24 +465,24 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
         )}
 
         <div className="space-y-2 mb-6">
-          <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 tracking-tight text-balance">
             {t.chatTitle}
           </h2>
-          <p className="text-sm sm:text-base text-slate-600 leading-relaxed">{t.chatSubtitle}</p>
+          <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">{t.chatSubtitle}</p>
         </div>
 
-        <div className="mb-6 p-3.5 bg-white border border-slate-200/90 rounded-xl flex items-center gap-2.5 text-xs text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.02)]">
-          <Lock className="w-4 h-4 text-[#0F766E] shrink-0" />
+        <div className="mb-6 p-3.5 bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-xl flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.02)]">
+          <Lock className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400 shrink-0" />
           <span>{t.chatPolicyBanner}</span>
         </div>
 
         {!user ? (
-          <div className="p-6 bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-4">
-            <p className="text-sm text-slate-700">{t.signInRequiredBanner}</p>
+          <div className="p-6 bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-4">
+            <p className="text-sm text-slate-700 dark:text-slate-300">{t.signInRequiredBanner}</p>
             <button
               type="button"
               onClick={onSignIn}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors"
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors"
             >
               {t.signIn}
             </button>
@@ -481,17 +490,17 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
             {/* Left Conversation Selector */}
-            <aside className="lg:col-span-4 bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden flex flex-col">
-              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-                <span className="font-display text-sm font-bold text-slate-900">
+            <aside className="lg:col-span-4 bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden flex flex-col">
+              <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
+                <span className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
                   {isAdmin ? 'Parent & Tutor Inbox' : t.chatCoordinatorSupportTitle}
                 </span>
-                <span className="text-xs font-mono-nums text-slate-500">
+                <span className="text-xs font-mono-nums text-slate-500 dark:text-slate-400">
                   {isAdmin ? supportThreads.length : 1}
                 </span>
               </div>
 
-              <div className="divide-y divide-slate-100 overflow-y-auto max-h-[560px]">
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/80 overflow-y-auto max-h-[560px]">
                 {/* For Parent / Tutor: Pinned Direct Coordinator Support ONLY */}
                 {!isAdmin && (
                   <button
@@ -509,18 +518,18 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                     }
                     className={`w-full text-left px-5 py-4 transition-colors flex items-start gap-3 ${
                       selectedTarget?.threadId === user.uid
-                        ? 'bg-emerald-50/90 ring-1 ring-inset ring-[#0F766E]/25'
-                        : 'hover:bg-slate-50'
+                        ? 'bg-blue-50/90 dark:bg-blue-950/55 ring-1 ring-inset ring-[#1D4ED8]/25'
+                        : 'hover:bg-slate-50 dark:hover:bg-slate-800/80'
                     }`}
                   >
-                    <div className="p-2 rounded-xl bg-[#0F766E]/10 text-[#0F766E] shrink-0 mt-0.5">
+                    <div className="p-2 rounded-xl bg-[#1D4ED8]/10 dark:bg-blue-500/15 text-[#1D4ED8] dark:text-blue-400 shrink-0 mt-0.5">
                       <ShieldCheck className="w-4 h-4" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-bold text-slate-900 truncate">
+                      <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                         {t.chatCoordinatorSupportTitle}
                       </p>
-                      <p className="text-xs text-slate-500 truncate mt-0.5">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
                         {supportThreads[0]?.lastMessageText || t.chatCoordinatorSupportSub}
                       </p>
                     </div>
@@ -529,15 +538,15 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
 
                 {/* For Admin: Start New Direct Chat with any registered Parent or Tutor */}
                 {isAdmin && knownContactsForAdmin.length > 0 && (
-                  <div className="p-4 bg-[#F8FAFC] space-y-2">
-                    <label className="block text-[11px] font-semibold text-slate-600">
+                  <div className="p-4 bg-[#F8FAFC] dark:bg-[#0B1120] space-y-2">
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
                       Message Parent or Tutor Directly
                     </label>
                     <div className="flex gap-2">
                       <select
                         value={recipientPickUid}
                         onChange={(e) => setRecipientPickUid(e.target.value)}
-                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:border-[#0F766E]"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-xs bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg text-slate-800 dark:text-slate-200 focus:outline-none focus:border-[#1D4ED8]"
                       >
                         <option value="">Select user...</option>
                         {knownContactsForAdmin.map((c) => (
@@ -559,7 +568,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                             userRole: found.role,
                           });
                         }}
-                        className="px-3 py-1.5 text-xs font-semibold text-white bg-[#0F766E] rounded-lg hover:bg-[#115E59] disabled:opacity-40 shrink-0"
+                        className="px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF] disabled:opacity-40 shrink-0"
                       >
                         Open
                       </button>
@@ -585,23 +594,23 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                         }
                         className={`w-full text-left px-5 py-4 transition-colors flex items-start gap-3 ${
                           active
-                            ? 'bg-emerald-50/90 ring-1 ring-inset ring-[#0F766E]/25'
-                            : 'hover:bg-slate-50'
+                            ? 'bg-blue-50/90 dark:bg-blue-950/55 ring-1 ring-inset ring-[#1D4ED8]/25'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/80'
                         }`}
                       >
-                        <div className="p-2 rounded-xl bg-slate-100 text-slate-700 shrink-0 mt-0.5">
+                        <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 shrink-0 mt-0.5">
                           <UserCheck className="w-4 h-4" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-sm font-bold text-slate-900 truncate">
+                            <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
                               {th.userDisplayName}
                             </p>
-                            <span className="text-[10px] font-semibold uppercase text-[#0F766E] shrink-0">
+                            <span className="text-[10px] font-semibold uppercase text-[#1D4ED8] dark:text-blue-400 shrink-0">
                               {th.userRole}
                             </span>
                           </div>
-                          <p className="text-xs text-slate-500 truncate mt-0.5">
+                          <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
                             {th.lastMessageText || 'Direct support chat'}
                           </p>
                         </div>
@@ -612,41 +621,41 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
             </aside>
 
             {/* Right Active Conversation Window */}
-            <div className="lg:col-span-8 bg-white border border-slate-200/90 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col min-h-[480px] max-h-[640px]">
+            <div className="lg:col-span-8 bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col min-h-[480px] max-h-[640px]">
               {!selectedTarget ? (
-                <div className="flex-1 flex flex-col items-center justify-center p-10 text-center text-slate-500 gap-3">
+                <div className="flex-1 flex flex-col items-center justify-center p-10 text-center text-slate-500 dark:text-slate-400 gap-3">
                   <MessageSquare className="w-8 h-8 text-slate-300" />
                   <p className="text-sm max-w-md">{t.chatNoRooms}</p>
                 </div>
               ) : (
                 <>
                   {/* Conversation Header */}
-                  <div className="px-6 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                  <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h3 className="font-display text-base font-bold text-slate-900">
+                      <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                         {isAdmin
                           ? activeSupportMeta?.userDisplayName ||
                             selectedTarget.userDisplayName ||
                             'Direct Applicant Chat'
                           : t.chatCoordinatorSupportTitle}
                       </h3>
-                      <p className="text-xs text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                         {t.chatCoordinatorSupportSub}
                       </p>
                     </div>
-                    <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-50 text-[#0F766E] border border-emerald-200/80">
+                    <span className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-50 dark:bg-blue-950/45 text-[#1D4ED8] dark:text-blue-400 border border-blue-200/80 dark:border-blue-800/80">
                       {t.chatDirectSupportBadge}
                     </span>
                   </div>
 
                   {/* Messages Feed */}
-                  <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4 bg-[#F8FAFC]/60">
+                  <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4 bg-[#F8FAFC]/60 dark:bg-slate-900/50">
                     {loadingMessages ? (
-                      <div className="text-xs text-slate-500 py-8 text-center">
+                      <div className="text-xs text-slate-500 dark:text-slate-400 py-8 text-center">
                         Loading messages...
                       </div>
                     ) : messages.length === 0 ? (
-                      <div className="text-xs text-slate-500 py-12 text-center">
+                      <div className="text-xs text-slate-500 dark:text-slate-400 py-12 text-center">
                         {t.chatEmptyMessages}
                       </div>
                     ) : (
@@ -664,11 +673,11 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                             className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}
                           >
                             <div className="flex flex-wrap items-center gap-2 mb-1">
-                              <span className="text-xs font-semibold text-slate-700">
+                              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                                 {msg.senderName}
                               </span>
                               {roleBadge(msg.senderRole)}
-                              <span className="text-[11px] font-mono-nums text-slate-400">
+                              <span className="text-[11px] font-mono-nums text-slate-400 dark:text-slate-500">
                                 {formatMessageTime(msg.createdAt)}
                               </span>
 
@@ -679,7 +688,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                                   onClick={() => setConfirmDeleteId(msg.id)}
                                   title={t.chatDeleteMsgBtn}
                                   aria-label={t.chatDeleteMsgBtn}
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-slate-400 hover:text-red-700 hover:bg-red-50 rounded-md transition-colors disabled:opacity-40"
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium text-slate-400 dark:text-slate-500 hover:text-red-700 dark:hover:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50 rounded-md transition-colors disabled:opacity-40"
                                 >
                                   <Trash2 className="w-3 h-3" />
                                   <span>{t.chatDeleteMsgBtn}</span>
@@ -700,7 +709,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                                     type="button"
                                     disabled={isDeleting}
                                     onClick={() => setConfirmDeleteId(null)}
-                                    className="px-2 py-0.5 text-[11px] font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors"
+                                    className="px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-md transition-colors"
                                   >
                                     {t.chatCancelBtn}
                                   </button>
@@ -711,8 +720,8 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                             <div
                               className={`max-w-[85%] sm:max-w-[75%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap break-words ${
                                 mine
-                                  ? 'bg-[#0F766E] text-white rounded-tr-xs shadow-xs'
-                                  : 'bg-white border border-slate-200 text-slate-800 rounded-tl-xs shadow-xs'
+                                  ? 'bg-[#1D4ED8] text-white rounded-tr-xs shadow-xs'
+                                  : 'bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-200 rounded-tl-xs shadow-xs'
                               }`}
                             >
                               {msg.text}
@@ -725,7 +734,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                   </div>
 
                   {actionError && (
-                    <div className="px-6 py-2 bg-red-50 border-t border-red-200 text-xs text-red-800">
+                    <div className="px-6 py-2 bg-red-50 dark:bg-red-950/45 border-t border-red-200 dark:border-red-900/70 text-xs text-red-800 dark:text-red-300">
                       {actionError}
                     </div>
                   )}
@@ -733,7 +742,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                   {/* Message Composer */}
                   <form
                     onSubmit={handleSendMessage}
-                    className="p-4 border-t border-slate-200 bg-white rounded-b-2xl flex items-end gap-3"
+                    className="p-4 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] rounded-b-2xl flex items-end gap-3"
                   >
                     <textarea
                       rows={2}
@@ -747,12 +756,12 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
                         }
                       }}
                       placeholder={t.chatInputPlaceholder}
-                      className="flex-1 min-w-0 px-3.5 py-2.5 text-sm bg-[#F8FAFC] focus:bg-white border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 resize-none focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
+                      className="flex-1 min-w-0 px-3.5 py-2.5 text-sm bg-[#F8FAFC] dark:bg-[#0B1120] focus:bg-white dark:focus:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 resize-none focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
                     />
                     <button
                       type="submit"
                       disabled={!draftText.trim() || sending}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] disabled:opacity-50 transition-colors shrink-0 h-[44px]"
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] disabled:opacity-50 transition-colors shrink-0 h-[44px]"
                     >
                       <Send className="w-4 h-4" />
                       <span>{t.chatSendBtn}</span>

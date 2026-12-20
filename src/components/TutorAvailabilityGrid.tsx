@@ -45,7 +45,7 @@ export const TutorAvailabilityGrid: React.FC<TutorAvailabilityGridProps> = ({
 
   if (readOnly && selectedSlots.length === 0) {
     return (
-      <p className="text-xs text-slate-500">Flexible schedule — confirm preferred time with coordinator.</p>
+      <p className="text-xs text-slate-500 dark:text-slate-400">Flexible schedule — confirm preferred time with coordinator.</p>
     );
   }
 
@@ -54,11 +54,11 @@ export const TutorAvailabilityGrid: React.FC<TutorAvailabilityGridProps> = ({
       <table className={`w-full border-collapse ${compact ? 'text-[10px]' : 'text-xs'}`}>
         <thead>
           <tr>
-            <th className="py-1.5 pr-2 text-left font-semibold text-slate-500 w-20" />
+            <th className="py-1.5 pr-2 text-left font-semibold text-slate-500 dark:text-slate-400 w-20" />
             {WEEK_DAYS.map((day) => (
               <th
                 key={day}
-                className="py-1.5 px-1 text-center font-semibold text-slate-600"
+                className="py-1.5 px-1 text-center font-semibold text-slate-600 dark:text-slate-400"
               >
                 {day}
               </th>
@@ -68,7 +68,7 @@ export const TutorAvailabilityGrid: React.FC<TutorAvailabilityGridProps> = ({
         <tbody>
           {TIME_SLOTS.map((slot) => (
             <tr key={slot}>
-              <td className="py-1 pr-2 font-medium text-slate-600 whitespace-nowrap">
+              <td className="py-1 pr-2 font-medium text-slate-600 dark:text-slate-400 whitespace-nowrap">
                 {slotName(slot)}
               </td>
               {WEEK_DAYS.map((day) => {
@@ -81,8 +81,8 @@ export const TutorAvailabilityGrid: React.FC<TutorAvailabilityGridProps> = ({
                         title={`${day} · ${slotName(slot)}`}
                         className={`${compact ? 'h-4' : 'h-6'} rounded-md border flex items-center justify-center ${
                           active
-                            ? 'bg-[#0F766E] border-[#0F766E] text-white'
-                            : 'bg-slate-50 border-slate-200/70 text-slate-300'
+                            ? 'bg-[#1D4ED8] border-[#1D4ED8] text-white'
+                            : 'bg-slate-50 dark:bg-slate-900/70 border-slate-200/70 dark:border-slate-800/70 text-slate-300'
                         }`}
                       >
                         {active ? '✓' : '·'}
@@ -99,8 +99,8 @@ export const TutorAvailabilityGrid: React.FC<TutorAvailabilityGridProps> = ({
                       title={`${day} · ${slotName(slot)}`}
                       className={`w-full ${compact ? 'h-5' : 'h-7'} rounded-md border font-semibold transition-colors ${
                         active
-                          ? 'bg-[#0F766E] border-[#0F766E] text-white hover:bg-[#115E59]'
-                          : 'bg-[#F8FAFC] border-slate-200 text-slate-400 hover:border-[#0F766E]/50 hover:text-slate-600'
+                          ? 'bg-[#1D4ED8] border-[#1D4ED8] text-white hover:bg-[#1E40AF]'
+                          : 'bg-[#F8FAFC] dark:bg-[#0B1120] border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500 hover:border-[#1D4ED8]/50 dark:hover:border-blue-500/60 hover:text-slate-600 dark:hover:text-slate-300'
                       }`}
                     >
                       {active ? '✓' : '+'}

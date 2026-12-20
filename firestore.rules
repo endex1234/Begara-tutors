@@ -23,11 +23,25 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email_verified == true;
     }
 
+    function isSuperAdmin() {
+      return isSignedIn() && request.auth.token.email == 'nbrete2013@gmail.com';
+    }
+
     function isAdmin() {
       return isSignedIn() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
         request.auth.token.email == 'nbrete2013@gmail.com'
       );
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['email', 'createdAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'role', 'addedByEmail', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('role' in data) || data.role in ['super_admin', 'admin'])
+        && (!('addedByEmail' in data) || (data.addedByEmail is string && data.addedByEmail.size() <= 120))
+        && data.createdAt is timestamp;
     }
 
     function isValidLanguage(lang) {
@@ -97,7 +111,10 @@ service cloud.firestore {
         'villagesCovered', 'city', 'hourlyRateMin', 'hourlyRateMax',
         'experienceYears', 'educationSummary', 'languagesSpoken',
         'hasNationalId', 'hasCv', 'nationalIdVerified', 'cvVerified',
-        'status', 'profilePhotoDataUrl', 'weeklyAvailability', 'createdAt', 'updatedAt'
+        'status', 'profilePhotoDataUrl', 'weeklyAvailability',
+        'demoVideoUrl', 'handwritingSampleDataUrl',
+        'tutoringMode', 'university', 'qualification',
+        'createdAt', 'updatedAt'
       ])
       && isValidId(data.ownerId)
       && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
@@ -125,6 +142,25 @@ service cloud.firestore {
         )
       ))
       && (!('weeklyAvailability' in data) || isOptionalBoundedStringList(data.weeklyAvailability, 21))
+      && (!('demoVideoUrl' in data) || (
+        data.demoVideoUrl is string
+        && data.demoVideoUrl.size() <= 300
+        && (
+          data.demoVideoUrl == '' ||
+          data.demoVideoUrl.matches('^https://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&()*+,;=%]+$')
+        )
+      ))
+      && (!('handwritingSampleDataUrl' in data) || (
+        data.handwritingSampleDataUrl is string
+        && data.handwritingSampleDataUrl.size() <= 160000
+        && (
+          data.handwritingSampleDataUrl == '' ||
+          data.handwritingSampleDataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        )
+      ))
+      && (!('tutoringMode' in data) || data.tutoringMode in ['home', 'online', 'both'])
+      && (!('university' in data) || (data.university is string && data.university.size() <= 140))
+      && (!('qualification' in data) || (data.qualification is string && data.qualification.size() <= 100))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -193,7 +229,9 @@ service cloud.firestore {
         'parentOfflineFeeEtb', 'tutorOfflineFeeEtb', 'parentOfflineFeePaid',
         'tutorOfflineFeePaid', 'offlineFeeReceiptNote', 'isTrial', 'trialSlot',
         'paymentMethod', 'paymentReference', 'paymentAmountEtb', 'paymentNote',
-        'paymentStatus', 'promoCode', 'discountEtb', 'createdAt', 'updatedAt'
+        'paymentStatus', 'promoCode', 'discountEtb',
+        'classMeetingUrl', 'classDays', 'classTime', 'classScheduleNote',
+        'createdAt', 'updatedAt'
       ])
       && isValidId(data.parentRequestId)
       && isValidId(data.tutorProfileId)
@@ -226,6 +264,17 @@ service cloud.firestore {
       && (!('paymentStatus' in data) || data.paymentStatus in ['none', 'submitted', 'verified'])
       && (!('promoCode' in data) || (data.promoCode is string && data.promoCode.size() <= 40))
       && (!('discountEtb' in data) || (data.discountEtb is number && data.discountEtb >= 0 && data.discountEtb <= 50000))
+      && (!('classMeetingUrl' in data) || (
+        data.classMeetingUrl is string
+        && data.classMeetingUrl.size() <= 300
+        && (
+          data.classMeetingUrl == '' ||
+          data.classMeetingUrl.matches('^https://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&()*+,;=%]+$')
+        )
+      ))
+      && (!('classDays' in data) || isOptionalBoundedStringList(data.classDays, 7))
+      && (!('classTime' in data) || (data.classTime is string && data.classTime.size() <= 40))
+      && (!('classScheduleNote' in data) || (data.classScheduleNote is string && data.classScheduleNote.size() <= 240))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -441,10 +490,119 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
-    // Admins collection
+    // Validation Blueprint: StudentProfile
+    function isValidStudentProfile(data) {
+      return data.keys().hasAll([
+        'ownerId', 'fullName', 'gradeLevel', 'schoolName',
+        'preferredLanguage', 'email', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'fullName', 'gradeLevel', 'schoolName',
+        'preferredLanguage', 'email', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100
+      && isValidGrade(data.gradeLevel)
+      && data.schoolName is string && data.schoolName.size() <= 120
+      && isValidLanguage(data.preferredLanguage)
+      && data.email is string && data.email.size() <= 120
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: CourseEnrollment
+    function isValidCourseEnrollment(data) {
+      return data.keys().hasAll([
+        'ownerId', 'courseId', 'gradeLevel', 'subject',
+        'completedLessonIds', 'bestQuizScore', 'quizAttempts',
+        'progressPercent', 'enrolledAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'courseId', 'gradeLevel', 'subject',
+        'completedLessonIds', 'bestQuizScore', 'quizAttempts',
+        'progressPercent', 'enrolledAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && isValidId(data.courseId)
+      && isValidGrade(data.gradeLevel)
+      && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60
+      && isOptionalBoundedStringList(data.completedLessonIds, 30)
+      && data.bestQuizScore is number && data.bestQuizScore >= 0 && data.bestQuizScore <= 100
+      && data.quizAttempts is int && data.quizAttempts >= 0 && data.quizAttempts <= 500
+      && data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100
+      && data.enrolledAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: OnlineCourseRecord
+    function isValidCourseTextList(arr, maxLen, maxStrLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxStrLen));
+    }
+
+    function isValidOnlineCourse(data) {
+      return data.keys().hasAll([
+        'ownerId', 'gradeLevel', 'gradeNum', 'category', 'subject', 'subjectAm',
+        'titleEn', 'titleAm', 'descriptionEn', 'descriptionAm', 'instructor',
+        'totalMinutes', 'published', 'pdfSummaryPointsEn', 'pdfSummaryPointsAm',
+        'keyFormulas', 'lessons', 'quiz', 'practice', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'gradeLevel', 'gradeNum', 'category', 'subject', 'subjectAm',
+        'titleEn', 'titleAm', 'descriptionEn', 'descriptionAm', 'instructor',
+        'totalMinutes', 'published', 'pdfSummaryPointsEn', 'pdfSummaryPointsAm',
+        'keyFormulas', 'lessons', 'quiz', 'practice', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && isValidGrade(data.gradeLevel)
+      && data.gradeNum is int && data.gradeNum >= 1 && data.gradeNum <= 12
+      && data.category in ['Mathematics', 'Physics', 'Chemistry', 'Biology', 'English', 'Other']
+      && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60
+      && data.subjectAm is string && data.subjectAm.size() <= 60
+      && data.titleEn is string && data.titleEn.size() >= 2 && data.titleEn.size() <= 160
+      && data.titleAm is string && data.titleAm.size() <= 160
+      && data.descriptionEn is string && data.descriptionEn.size() >= 4 && data.descriptionEn.size() <= 600
+      && data.descriptionAm is string && data.descriptionAm.size() <= 600
+      && data.instructor is string && data.instructor.size() >= 1 && data.instructor.size() <= 100
+      && data.totalMinutes is int && data.totalMinutes >= 1 && data.totalMinutes <= 1200
+      && data.published is bool
+      && isValidCourseTextList(data.pdfSummaryPointsEn, 12, 300)
+      && isValidCourseTextList(data.pdfSummaryPointsAm, 12, 300)
+      && isValidCourseTextList(data.keyFormulas, 12, 160)
+      && data.lessons is list && data.lessons.size() <= 15 && (data.lessons.size() == 0 || data.lessons[0] is map)
+      && data.quiz is list && data.quiz.size() <= 20 && (data.quiz.size() == 0 || data.quiz[0] is map)
+      && data.practice is list && data.practice.size() <= 15 && (data.practice.size() == 0 || data.practice[0] is map)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ExamPlan
+    function isValidExamPlan(data) {
+      return data.keys().hasAll([
+        'ownerId', 'track', 'targetDate', 'dailyHours', 'tasks', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'track', 'targetDate', 'dailyHours', 'tasks', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.track in ['G6_MINISTRY', 'G8_MINISTRY', 'G12_NATURAL', 'G12_SOCIAL']
+      && data.targetDate is string && data.targetDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+      && data.dailyHours is number && data.dailyHours >= 0.5 && data.dailyHours <= 12
+      && data.tasks is list && data.tasks.size() <= 40 && (data.tasks.size() == 0 || data.tasks[0] is map)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Admins collection (Super Admin manages additional admins)
     match /admins/{adminId} {
-      allow get: if isValidId(adminId) && isSignedIn() && request.auth.uid == adminId && isAdmin();
-      allow list, create, update, delete: if false;
+      allow get: if isValidId(adminId) && isSignedIn() && (request.auth.uid == adminId || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(adminId)
+        && isSuperAdmin()
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(adminId)
+        && isSuperAdmin()
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(adminId)
+        && isSuperAdmin()
+        && existing().email != 'nbrete2013@gmail.com';
     }
 
     // Parents collection
@@ -541,7 +699,8 @@ service cloud.firestore {
               'fullName', 'bio', 'gradesTaught', 'subjects', 'villagesCovered',
               'city', 'hourlyRateMin', 'hourlyRateMax', 'experienceYears',
               'educationSummary', 'languagesSpoken', 'status', 'profilePhotoDataUrl',
-              'weeklyAvailability', 'updatedAt'
+              'weeklyAvailability', 'demoVideoUrl', 'handwritingSampleDataUrl',
+              'tutoringMode', 'university', 'qualification', 'updatedAt'
             ])
           )
         );
@@ -683,6 +842,14 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'paymentMethod', 'paymentReference', 'paymentAmountEtb', 'paymentNote',
               'paymentStatus', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().status in ['approved', 'completed']
+            && existing().tutorOwnerId == request.auth.uid
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'classMeetingUrl', 'classDays', 'classTime', 'classScheduleNote', 'updatedAt'
             ])
           )
         );
@@ -1036,6 +1203,122 @@ service cloud.firestore {
           'weeklyQuizTarget', 'currentStreak', 'longestStreak',
           'lastStudyDate', 'totalQuizzesCompleted', 'totalExamsCompleted',
           'totalHintsUsed', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && (isAdmin() || (isSignedIn() && userId == request.auth.uid));
+    }
+
+    // Online Learning Student Profiles (PII-isolated to owner and admin)
+    match /studentProfiles/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isSignedIn()
+        && userId == request.auth.uid
+        && isValidStudentProfile(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && userId == request.auth.uid
+        && isValidStudentProfile(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'gradeLevel', 'schoolName', 'preferredLanguage', 'email', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && (isAdmin() || (isSignedIn() && userId == request.auth.uid));
+    }
+
+    // Online Learning Course Enrollments & Progress (owner and admin only)
+    match /courseEnrollments/{enrollmentId} {
+      allow get: if isValidId(enrollmentId) && isSignedIn() && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isValidId(enrollmentId)
+        && isSignedIn()
+        && isValidCourseEnrollment(incoming())
+        && incoming().ownerId == request.auth.uid
+        && enrollmentId == request.auth.uid + '_' + incoming().courseId
+        && incoming().enrolledAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(enrollmentId)
+        && isSignedIn()
+        && isValidCourseEnrollment(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().courseId == existing().courseId
+        && incoming().enrolledAt == existing().enrolledAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'completedLessonIds', 'bestQuizScore', 'quizAttempts',
+              'progressPercent', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(enrollmentId) && isSignedIn() && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // Admin-managed Online Learning Courses (published courses public, edits admin-only)
+    match /onlineCourses/{courseId} {
+      allow get: if isValidId(courseId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+
+      allow create: if isValidId(courseId)
+        && isAdmin()
+        && isValidOnlineCourse(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(courseId)
+        && isAdmin()
+        && isValidOnlineCourse(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(courseId) && isAdmin();
+    }
+
+    // Per-student Exam Countdown & Weekly Study Planner (owner and admin only)
+    match /examPlans/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isSignedIn()
+        && userId == request.auth.uid
+        && isValidExamPlan(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && userId == request.auth.uid
+        && isValidExamPlan(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'track', 'targetDate', 'dailyHours', 'tasks', 'updatedAt'
         ]);
 
       allow delete: if isValidId(userId) && (isAdmin() || (isSignedIn() && userId == request.auth.uid));

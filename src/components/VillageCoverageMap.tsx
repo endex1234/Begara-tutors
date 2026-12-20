@@ -102,13 +102,13 @@ export const VillageCoverageMap: React.FC<VillageCoverageMapProps> = ({
     null;
 
   return (
-    <div className="mb-8 rounded-xl border border-slate-200 bg-white overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-200 bg-slate-50">
+    <div className="mb-8 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70">
         <div className="flex items-center gap-2">
-          <MapPin className="h-4 w-4 text-teal-700" />
-          <h3 className="text-sm font-bold text-slate-900">{t.villageMapTitle}</h3>
-          <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-slate-500 ml-2">
-            <ShieldCheck className="h-3.5 w-3.5 text-teal-600" />
+          <MapPin className="h-4 w-4 text-blue-700 dark:text-blue-400" />
+          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">{t.villageMapTitle}</h3>
+          <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400 ml-2">
+            <ShieldCheck className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
             {t.villageMapPrivacy}
           </span>
         </div>
@@ -117,7 +117,7 @@ export const VillageCoverageMap: React.FC<VillageCoverageMapProps> = ({
             <button
               type="button"
               onClick={() => onSelectVillage('')}
-              className="text-xs font-semibold text-teal-700 hover:text-teal-800 px-2.5 py-1 rounded-md border border-teal-200 bg-white"
+              className="text-xs font-semibold text-blue-700 dark:text-blue-300 hover:text-blue-800 dark:hover:text-blue-200 px-2.5 py-1 rounded-md border border-blue-200 dark:border-blue-800 bg-white dark:bg-slate-900"
             >
               Clear Filter
             </button>
@@ -126,7 +126,7 @@ export const VillageCoverageMap: React.FC<VillageCoverageMapProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1 text-slate-400 hover:text-slate-700 rounded-md"
+              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-md"
               aria-label="Close map"
             >
               <X className="h-4 w-4" />
@@ -136,7 +136,7 @@ export const VillageCoverageMap: React.FC<VillageCoverageMapProps> = ({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12">
-        <div className="lg:col-span-8 relative bg-gradient-to-br from-teal-50/60 via-slate-50 to-amber-50/40 min-h-[300px] sm:min-h-[340px] border-b lg:border-b-0 lg:border-r border-slate-200 overflow-hidden">
+        <div className="lg:col-span-8 relative bg-gradient-to-br from-blue-50/60 via-slate-50 to-amber-50/40 dark:from-blue-950/35 dark:via-[#0B1120] dark:to-amber-950/20 min-h-[300px] sm:min-h-[340px] border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 overflow-hidden">
           {/* Stylized subtle grid & zone ring backdrop */}
           <svg
             viewBox="0 0 100 100"
@@ -149,9 +149,9 @@ export const VillageCoverageMap: React.FC<VillageCoverageMapProps> = ({
                 <path
                   d="M 10 0 L 0 0 0 10"
                   fill="none"
-                  stroke="#CBD5E1"
+                  stroke="#94A3B8"
                   strokeWidth="0.25"
-                  strokeOpacity="0.6"
+                  strokeOpacity="0.28"
                 />
               </pattern>
             </defs>
@@ -162,10 +162,10 @@ export const VillageCoverageMap: React.FC<VillageCoverageMapProps> = ({
               cy="46"
               rx="38"
               ry="37"
-              fill="#0F766E"
-              fillOpacity="0.04"
-              stroke="#0F766E"
-              strokeOpacity="0.2"
+              fill="#3B82F6"
+              fillOpacity="0.06"
+              stroke="#3B82F6"
+              strokeOpacity="0.32"
               strokeDasharray="1.5 1.5"
               strokeWidth="0.4"
             />
@@ -181,10 +181,10 @@ export const VillageCoverageMap: React.FC<VillageCoverageMapProps> = ({
             />
           </svg>
 
-          <div className="absolute top-2.5 left-3 text-[10px] font-bold uppercase tracking-wider text-teal-800/70">
+          <div className="absolute top-2.5 left-3 text-[10px] font-bold uppercase tracking-wider text-blue-800/70 dark:text-blue-300/80">
             Addis Ababa Zones
           </div>
-          <div className="absolute top-2.5 right-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+          <div className="absolute top-2.5 right-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Regional
           </div>
 
@@ -209,12 +209,12 @@ export const VillageCoverageMap: React.FC<VillageCoverageMapProps> = ({
                 <span
                   className={`${bubbleSize} rounded-full flex items-center justify-center text-[11px] font-bold transition-transform group-hover:scale-110 shadow-sm border ${
                     isSelected
-                      ? 'bg-amber-600 text-white border-amber-700 ring-4 ring-amber-200'
+                      ? 'bg-amber-600 text-white border-amber-700 ring-4 ring-amber-200 dark:ring-amber-500/40'
                       : zone.tutorCount > 0
-                      ? 'bg-teal-700 text-white border-teal-800'
+                      ? 'bg-blue-700 dark:bg-blue-500 text-white dark:text-slate-950 border-blue-800 dark:border-blue-300'
                       : zone.parentCount > 0
-                      ? 'bg-sky-600 text-white border-sky-700'
-                      : 'bg-white text-slate-500 border-slate-300'
+                      ? 'bg-sky-600 dark:bg-sky-500 text-white border-sky-700 dark:border-sky-300'
+                      : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-300 border-slate-300 dark:border-slate-600'
                   }`}
                 >
                   {zone.tutorCount > 0 ? zone.tutorCount : zone.parentCount > 0 ? zone.parentCount : '·'}
@@ -224,8 +224,8 @@ export const VillageCoverageMap: React.FC<VillageCoverageMapProps> = ({
                     isSelected
                       ? 'bg-amber-700 text-white'
                       : hasActivity
-                      ? 'bg-white/95 text-slate-900 border border-slate-200 shadow-xs'
-                      : 'bg-white/75 text-slate-600'
+                      ? 'bg-white/95 dark:bg-slate-900/95 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 shadow-xs'
+                      : 'bg-white/75 dark:bg-slate-900/75 text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   {zone.label}
@@ -235,42 +235,42 @@ export const VillageCoverageMap: React.FC<VillageCoverageMapProps> = ({
           })}
         </div>
 
-        <div className="lg:col-span-4 p-5 flex flex-col justify-between gap-4 bg-white">
+        <div className="lg:col-span-4 p-5 flex flex-col justify-between gap-4 bg-white dark:bg-[#111827]">
           <div className="space-y-3">
-            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               {focusedZone ? focusedZone.label : 'Coverage Summary'}
             </p>
             {focusedZone ? (
               <div className="space-y-2.5 text-sm">
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="rounded-lg bg-teal-50 border border-teal-100 p-3">
-                    <div className="text-xl font-bold text-teal-800 tabular-nums">
+                  <div className="rounded-lg bg-blue-50 dark:bg-blue-950/50 border border-blue-100 dark:border-blue-800 p-3">
+                    <div className="text-xl font-bold text-blue-800 dark:text-blue-300 tabular-nums">
                       {focusedZone.tutorCount}
                     </div>
-                    <div className="text-[11px] font-medium text-teal-700">
+                    <div className="text-[11px] font-medium text-blue-700 dark:text-blue-400">
                       Available Tutors
                     </div>
                   </div>
-                  <div className="rounded-lg bg-sky-50 border border-sky-100 p-3">
-                    <div className="text-xl font-bold text-sky-800 tabular-nums">
+                  <div className="rounded-lg bg-sky-50 dark:bg-sky-950/50 border border-sky-100 dark:border-sky-800 p-3">
+                    <div className="text-xl font-bold text-sky-800 dark:text-sky-300 tabular-nums">
                       {focusedZone.parentCount}
                     </div>
-                    <div className="text-[11px] font-medium text-sky-700">
+                    <div className="text-[11px] font-medium text-sky-700 dark:text-sky-400">
                       Open Requests
                     </div>
                   </div>
                 </div>
-                <div className="rounded-lg border border-slate-200 p-3 space-y-1 text-xs text-slate-600">
+                <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 space-y-1 text-xs text-slate-600 dark:text-slate-300">
                   <div className="flex justify-between">
                     <span>Verified ID & CV:</span>
-                    <strong className="text-slate-900 tabular-nums">
+                    <strong className="text-slate-900 dark:text-slate-100 tabular-nums">
                       {focusedZone.verifiedCount}
                     </strong>
                   </div>
                   {focusedZone.avgMinRate > 0 && (
                     <div className="flex justify-between">
                       <span>Avg Starting Rate:</span>
-                      <strong className="text-slate-900 tabular-nums">
+                      <strong className="text-slate-900 dark:text-slate-100 tabular-nums">
                         {focusedZone.avgMinRate} {t.perHour}
                       </strong>
                     </div>
@@ -279,13 +279,13 @@ export const VillageCoverageMap: React.FC<VillageCoverageMapProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectVillage(focusedZone.label)}
-                  className="w-full py-2 px-3 rounded-lg bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800 transition-colors"
+                  className="w-full py-2 px-3 rounded-lg bg-blue-700 dark:bg-blue-600 text-white text-xs font-semibold hover:bg-blue-800 dark:hover:bg-blue-500 transition-colors"
                 >
                   Filter Directory by {focusedZone.label}
                 </button>
               </div>
             ) : (
-              <div className="space-y-2 text-xs text-slate-600">
+              <div className="space-y-2 text-xs text-slate-600 dark:text-slate-300">
                 <p>
                   Click any neighborhood pin on the map to filter verified tutors and open parent requests covering that zone.
                 </p>
@@ -299,7 +299,7 @@ export const VillageCoverageMap: React.FC<VillageCoverageMapProps> = ({
                         key={z.label}
                         type="button"
                         onClick={() => onSelectVillage(z.label)}
-                        className="px-2.5 py-1 rounded-md border border-teal-200 bg-teal-50 text-teal-800 text-[11px] font-semibold hover:bg-teal-100"
+                        className="px-2.5 py-1 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 text-blue-800 dark:text-blue-300 text-[11px] font-semibold hover:bg-blue-100 dark:hover:bg-blue-900/60"
                       >
                         {z.label} ({z.tutorCount})
                       </button>
@@ -309,15 +309,15 @@ export const VillageCoverageMap: React.FC<VillageCoverageMapProps> = ({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-slate-100 text-[11px] text-slate-600">
+          <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-400">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-teal-700" /> Tutors
+              <span className="h-2.5 w-2.5 rounded-full bg-blue-700 dark:bg-blue-400" /> Tutors
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-sky-600" /> Requests only
+              <span className="h-2.5 w-2.5 rounded-full bg-sky-600 dark:bg-sky-400" /> Requests only
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-amber-600" /> Selected
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-600 dark:bg-amber-400" /> Selected
             </span>
           </div>
         </div>

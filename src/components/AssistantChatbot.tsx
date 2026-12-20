@@ -225,7 +225,7 @@ export const AssistantChatbot: React.FC<AssistantChatbotProps> = ({
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-2.5 px-4 py-3 text-xs sm:text-sm font-semibold text-white bg-slate-900 rounded-2xl shadow-lg hover:bg-slate-800 hover:-translate-y-0.5 transition-all"
+          className="inline-flex items-center gap-2.5 px-4 py-3 text-xs sm:text-sm font-semibold text-white bg-slate-900 dark:bg-slate-700 rounded-2xl shadow-lg hover:bg-slate-800 dark:hover:bg-slate-600 hover:-translate-y-0.5 transition-all"
           aria-label={t.assistantTitle}
         >
           <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -235,12 +235,12 @@ export const AssistantChatbot: React.FC<AssistantChatbotProps> = ({
         <div
           role="dialog"
           aria-label={t.assistantTitle}
-          className="w-[calc(100vw-2rem)] sm:w-[400px] max-h-[78vh] bg-white border border-slate-200/90 rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-view-enter"
+          className="w-[calc(100vw-2rem)] sm:w-[400px] max-h-[78vh] bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-view-enter"
         >
           {/* Header */}
-          <div className="px-4 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-3">
+          <div className="px-4 py-3.5 bg-slate-900 dark:bg-slate-700 text-white flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-[#0F766E] flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-xl bg-[#1D4ED8] flex items-center justify-center shrink-0">
                 <Bot className="w-4 h-4 text-white" />
               </div>
               <div className="min-w-0">
@@ -264,34 +264,34 @@ export const AssistantChatbot: React.FC<AssistantChatbotProps> = ({
           </div>
 
           {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F8FAFC] min-h-[240px]">
+          <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F8FAFC] dark:bg-[#0B1120] min-h-[240px]">
             {!user ? (
-              <div className="p-4 bg-white border border-amber-200 rounded-2xl space-y-3 text-center">
-                <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto">
-                  <Lock className="w-4 h-4 text-amber-700" />
+              <div className="p-4 bg-white dark:bg-[#111827] border border-amber-200 dark:border-amber-800/70 rounded-2xl space-y-3 text-center">
+                <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 flex items-center justify-center mx-auto">
+                  <Lock className="w-4 h-4 text-amber-700 dark:text-amber-400" />
                 </div>
-                <p className="text-xs text-slate-700 leading-relaxed">
+                <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                   {t.assistantSignInRequired}
                 </p>
                 <button
                   type="button"
                   onClick={onSignIn}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-colors"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors"
                 >
                   <LogIn className="w-3.5 h-3.5" />
                   <span>{t.assistantSignInBtn}</span>
                 </button>
               </div>
             ) : loadingQuota ? (
-              <div className="py-10 flex items-center justify-center gap-2 text-xs text-slate-500">
-                <Loader2 className="w-4 h-4 animate-spin text-[#0F766E]" />
+              <div className="py-10 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <Loader2 className="w-4 h-4 animate-spin text-[#1D4ED8] dark:text-blue-400" />
                 <span>{t.assistantThinking}</span>
               </div>
             ) : (
               <>
                 {turns.length === 0 && !limitReached && (
                   <div className="space-y-3">
-                    <div className="p-3.5 bg-white border border-slate-200/90 rounded-2xl text-xs text-slate-600 leading-relaxed">
+                    <div className="p-3.5 bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                       {t.assistantWelcome}
                     </div>
 
@@ -302,7 +302,7 @@ export const AssistantChatbot: React.FC<AssistantChatbotProps> = ({
                           type="button"
                           disabled={loading}
                           onClick={() => sendQuestion(prompt)}
-                          className="w-full text-left px-3 py-2 text-xs font-medium text-[#0F766E] bg-white border border-emerald-200/80 rounded-xl hover:bg-emerald-50 transition-colors"
+                          className="w-full text-left px-3 py-2 text-xs font-medium text-[#1D4ED8] dark:text-blue-400 bg-white dark:bg-[#111827] border border-blue-200/80 dark:border-blue-800/80 rounded-xl hover:bg-blue-50 dark:hover:bg-blue-950/60 transition-colors"
                         >
                           {prompt}
                         </button>
@@ -319,8 +319,8 @@ export const AssistantChatbot: React.FC<AssistantChatbotProps> = ({
                     <div
                       className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm leading-relaxed whitespace-pre-wrap break-words ${
                         turn.role === 'user'
-                          ? 'bg-[#0F766E] text-white'
-                          : 'bg-white border border-slate-200/90 text-slate-800'
+                          ? 'bg-[#1D4ED8] text-white'
+                          : 'bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 text-slate-800 dark:text-slate-200'
                       }`}
                     >
                       {turn.text}
@@ -330,14 +330,14 @@ export const AssistantChatbot: React.FC<AssistantChatbotProps> = ({
 
                 {loading && (
                   <div className="flex justify-start">
-                    <div className="bg-white border border-slate-200/90 rounded-2xl px-3.5 py-2.5 text-xs text-slate-500">
+                    <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl px-3.5 py-2.5 text-xs text-slate-500 dark:text-slate-400">
                       {t.assistantThinking}
                     </div>
                   </div>
                 )}
 
                 {limitReached && (
-                  <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 flex items-start gap-2 text-xs text-amber-900">
+                  <div className="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/45 border border-amber-200 dark:border-amber-800/70 flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200">
                     <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                     <span>{t.assistantLimitReached}</span>
                   </div>
@@ -346,7 +346,7 @@ export const AssistantChatbot: React.FC<AssistantChatbotProps> = ({
             )}
 
             {errorMsg && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2 text-xs text-red-900">
+              <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/45 border border-red-200 dark:border-red-900/70 flex items-start gap-2 text-xs text-red-900 dark:text-red-200">
                 <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                 <span>{errorMsg}</span>
               </div>
@@ -361,7 +361,7 @@ export const AssistantChatbot: React.FC<AssistantChatbotProps> = ({
               e.preventDefault();
               sendQuestion(input);
             }}
-            className="p-3 bg-white border-t border-slate-200 flex items-end gap-2"
+            className="p-3 bg-white dark:bg-[#111827] border-t border-slate-200 dark:border-slate-800 flex items-end gap-2"
           >
             <textarea
               rows={1}
@@ -382,13 +382,13 @@ export const AssistantChatbot: React.FC<AssistantChatbotProps> = ({
                     ? t.assistantLimitReached
                     : t.assistantPlaceholder
               }
-              className="flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm bg-[#F8FAFC] focus:bg-white border border-slate-200 rounded-xl resize-none disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20 focus:border-[#0F766E]"
+              className="flex-1 min-w-0 px-3 py-2 text-xs sm:text-sm bg-[#F8FAFC] dark:bg-[#0B1120] focus:bg-white dark:focus:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl resize-none disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
             />
             <button
               type="submit"
               disabled={!user || loading || loadingQuota || limitReached || !input.trim()}
               aria-label={t.chatSendBtn}
-              className="p-2.5 text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] disabled:opacity-50 transition-colors shrink-0"
+              className="p-2.5 text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] disabled:opacity-50 transition-colors shrink-0"
             >
               <Send className="w-4 h-4" />
             </button>

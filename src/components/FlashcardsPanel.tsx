@@ -141,12 +141,12 @@ export const FlashcardsPanel: React.FC<FlashcardsPanelProps> = ({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="space-y-0.5">
-          <div className="text-xs font-bold text-[#0F766E] uppercase tracking-wider">
+          <div className="text-xs font-bold text-[#1D4ED8] dark:text-blue-400 uppercase tracking-wider">
             Interactive Flashcards ({cursor + 1} / {deckOrder.length})
           </div>
-          <p className="text-[11px] text-slate-500">
-            Tap card to flip · <strong className="font-mono-nums text-slate-800">{knownCount}</strong> of{' '}
-            <strong className="font-mono-nums text-slate-800">{cards.length}</strong> mastered ({pct}%)
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Tap card to flip · <strong className="font-mono-nums text-slate-800 dark:text-slate-200">{knownCount}</strong> of{' '}
+            <strong className="font-mono-nums text-slate-800 dark:text-slate-200">{cards.length}</strong> mastered ({pct}%)
           </p>
         </div>
 
@@ -155,7 +155,7 @@ export const FlashcardsPanel: React.FC<FlashcardsPanelProps> = ({
             <button
               type="button"
               onClick={practiceReviewOnly}
-              className="px-2.5 py-1 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100"
+              className="px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-lg hover:bg-amber-100 dark:hover:bg-amber-900/60"
             >
               Review tough ({reviewIndices.length})
             </button>
@@ -163,7 +163,7 @@ export const FlashcardsPanel: React.FC<FlashcardsPanelProps> = ({
           <button
             type="button"
             onClick={resetAll}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-100"
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-400 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <RotateCcw className="w-3 h-3" />
             <span>Reset</span>
@@ -173,7 +173,7 @@ export const FlashcardsPanel: React.FC<FlashcardsPanelProps> = ({
               type="button"
               disabled={saving || saved}
               onClick={handleSave}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#0F766E] bg-emerald-50 border border-emerald-200 rounded-lg hover:bg-emerald-100 disabled:opacity-60"
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[#1D4ED8] dark:text-blue-400 bg-blue-50 dark:bg-blue-950/45 border border-blue-200 dark:border-blue-800/80 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/60 disabled:opacity-60"
             >
               <Bookmark className="w-3 h-3" />
               <span>{saved ? 'Saved' : saving ? 'Saving...' : 'Save Deck'}</span>
@@ -183,9 +183,9 @@ export const FlashcardsPanel: React.FC<FlashcardsPanelProps> = ({
       </div>
 
       {/* Mastery Progress Bar */}
-      <div className="h-2 rounded-full bg-slate-200 overflow-hidden">
+      <div className="h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
         <div
-          className="h-full bg-[#0F766E] rounded-full transition-all duration-300"
+          className="h-full bg-[#1D4ED8] rounded-full transition-all duration-300"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -203,12 +203,12 @@ export const FlashcardsPanel: React.FC<FlashcardsPanelProps> = ({
         }}
         className={`min-h-[190px] rounded-2xl border p-6 flex flex-col justify-between gap-4 cursor-pointer select-none transition-all shadow-xs ${
           flipped
-            ? 'bg-emerald-50/70 border-[#0F766E]/50'
-            : 'bg-white border-slate-200 hover:border-[#0F766E]/40'
+            ? 'bg-blue-50/70 dark:bg-blue-950/45 border-[#1D4ED8]/50'
+            : 'bg-white dark:bg-[#111827] border-slate-200 dark:border-slate-800 hover:border-[#1D4ED8]/40 dark:hover:border-blue-500/50'
         }`}
       >
         <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
-          <span className={flipped ? 'text-[#0F766E]' : 'text-slate-500'}>
+          <span className={flipped ? 'text-[#1D4ED8] dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'}>
             {flipped ? 'ANSWER' : 'QUESTION / TERM'}
           </span>
           <div className="flex items-center gap-2">
@@ -216,8 +216,8 @@ export const FlashcardsPanel: React.FC<FlashcardsPanelProps> = ({
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                   statusMap[activeCardIdx] === 'known'
-                    ? 'bg-emerald-100 text-[#0F766E]'
-                    : 'bg-amber-100 text-amber-800'
+                    ? 'bg-blue-100 dark:bg-blue-900/55 text-[#1D4ED8] dark:text-blue-400'
+                    : 'bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300'
                 }`}
               >
                 {statusMap[activeCardIdx] === 'known' ? 'Got it' : 'Review again'}
@@ -230,7 +230,7 @@ export const FlashcardsPanel: React.FC<FlashcardsPanelProps> = ({
                   e.stopPropagation();
                   toggleSpeak();
                 }}
-                className="p-1 text-slate-500 hover:text-[#0F766E] rounded"
+                className="p-1 text-slate-500 dark:text-slate-400 hover:text-[#1D4ED8] dark:hover:text-blue-400 rounded"
                 aria-label="Read aloud"
               >
                 {speaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
@@ -239,11 +239,11 @@ export const FlashcardsPanel: React.FC<FlashcardsPanelProps> = ({
           </div>
         </div>
 
-        <p className="text-base sm:text-lg font-bold text-slate-900 leading-snug text-center py-3">
+        <p className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 leading-snug text-center py-3">
           {flipped ? activeCard.back : activeCard.front}
         </p>
 
-        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
           {!flipped && activeCard.hint ? (
             <button
               type="button"
@@ -251,7 +251,7 @@ export const FlashcardsPanel: React.FC<FlashcardsPanelProps> = ({
                 e.stopPropagation();
                 setShowHint((prev) => !prev);
               }}
-              className="inline-flex items-center gap-1 font-semibold text-amber-700 hover:underline"
+              className="inline-flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-400 hover:underline"
             >
               <Lightbulb className="w-3.5 h-3.5" />
               <span>{showHint ? activeCard.hint : 'Show hint'}</span>
@@ -268,7 +268,7 @@ export const FlashcardsPanel: React.FC<FlashcardsPanelProps> = ({
         <button
           type="button"
           onClick={() => advance(cursor - 1)}
-          className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"
+          className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/80"
         >
           <ChevronLeft className="w-4 h-4" />
           <span>Prev</span>
@@ -278,7 +278,7 @@ export const FlashcardsPanel: React.FC<FlashcardsPanelProps> = ({
           <button
             type="button"
             onClick={() => markCard('review')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl hover:bg-amber-100"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-xl hover:bg-amber-100 dark:hover:bg-amber-900/60"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Review Again</span>
@@ -286,7 +286,7 @@ export const FlashcardsPanel: React.FC<FlashcardsPanelProps> = ({
           <button
             type="button"
             onClick={() => markCard('known')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59]"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF]"
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
             <span>Got It</span>
@@ -296,7 +296,7 @@ export const FlashcardsPanel: React.FC<FlashcardsPanelProps> = ({
         <button
           type="button"
           onClick={() => advance(cursor + 1)}
-          className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"
+          className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/80"
         >
           <span>Next</span>
           <ChevronRight className="w-4 h-4" />

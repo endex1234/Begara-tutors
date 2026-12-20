@@ -76,6 +76,32 @@
           "type": "array",
           "description": "Optional weekly availability slots (max 21, e.g., Mon_morning)"
         },
+        "demoVideoUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "pattern": "^$|^https://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&()*+,;=%]+$",
+          "description": "Optional HTTPS link to a 30-60s teaching demo or introduction clip"
+        },
+        "handwritingSampleDataUrl": {
+          "type": "string",
+          "maxLength": 160000,
+          "description": "Optional compressed handwritten worksheet/note sample image data URL"
+        },
+        "tutoringMode": {
+          "type": "string",
+          "enum": ["home", "online", "both"],
+          "description": "Optional tutoring delivery preference: home-to-home, online 1-to-1, or both"
+        },
+        "university": {
+          "type": "string",
+          "maxLength": 140,
+          "description": "Optional university or college name"
+        },
+        "qualification": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Optional educational qualification (e.g., B.Sc., B.Ed., M.Sc., Diploma)"
+        },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -178,6 +204,26 @@
         "paymentStatus": { "type": "string", "enum": ["none", "submitted", "verified"] },
         "promoCode": { "type": "string", "maxLength": 40 },
         "discountEtb": { "type": "number" },
+        "classMeetingUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "pattern": "^$|^https://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&()*+,;=%]+$",
+          "description": "Optional HTTPS live class link (Google Meet, Zoom, Jitsi, etc.)"
+        },
+        "classDays": {
+          "type": "array",
+          "description": "Optional recurring weekly class days (max 7, e.g., Mon, Wed, Fri)"
+        },
+        "classTime": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional recurring class time slot (e.g., 4:00 PM – 5:30 PM)"
+        },
+        "classScheduleNote": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Optional schedule instructions or room note"
+        },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -214,6 +260,9 @@
       "type": "object",
       "properties": {
         "email": { "type": "string", "maxLength": 120 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["super_admin", "admin"] },
+        "addedByEmail": { "type": "string", "maxLength": 120 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "createdAt"]
@@ -480,6 +529,134 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Registered student profile for the Birhan Tutors Online Learning portal (PII-isolated to owner and admin).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "gradeLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "schoolName": { "type": "string", "maxLength": 120 },
+        "preferredLanguage": { "type": "string", "enum": ["en", "am", "om", "ti"] },
+        "email": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "fullName",
+        "gradeLevel",
+        "schoolName",
+        "preferredLanguage",
+        "email",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CourseEnrollment": {
+      "title": "CourseEnrollment",
+      "description": "Tracks a student's enrolled Online Learning course, completed video lessons, quiz scores, and overall progress.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "courseId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gradeLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "completedLessonIds": { "type": "array", "description": "IDs of completed lessons (max 30)" },
+        "bestQuizScore": { "type": "number" },
+        "quizAttempts": { "type": "number" },
+        "progressPercent": { "type": "number" },
+        "enrolledAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "courseId",
+        "gradeLevel",
+        "subject",
+        "completedLessonIds",
+        "bestQuizScore",
+        "quizAttempts",
+        "progressPercent",
+        "enrolledAt",
+        "updatedAt"
+      ]
+    },
+    "OnlineCourseRecord": {
+      "title": "OnlineCourseRecord",
+      "description": "Admin-managed Online Learning course with video lessons, PDF summary points, key formulas, quizzes, and practice exercises.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gradeLevel": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "gradeNum": { "type": "number" },
+        "category": { "type": "string", "enum": ["Mathematics", "Physics", "Chemistry", "Biology", "English", "Other"] },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "subjectAm": { "type": "string", "maxLength": 60 },
+        "titleEn": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "titleAm": { "type": "string", "maxLength": 160 },
+        "descriptionEn": { "type": "string", "minLength": 4, "maxLength": 600 },
+        "descriptionAm": { "type": "string", "maxLength": 600 },
+        "instructor": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "totalMinutes": { "type": "number" },
+        "published": { "type": "boolean" },
+        "pdfSummaryPointsEn": { "type": "array", "description": "Up to 12 English PDF summary bullet points" },
+        "pdfSummaryPointsAm": { "type": "array", "description": "Up to 12 Amharic PDF summary bullet points" },
+        "keyFormulas": { "type": "array", "description": "Up to 12 key formulas or terms" },
+        "lessons": { "type": "array", "description": "Up to 15 structured video/slide lessons" },
+        "quiz": { "type": "array", "description": "Up to 20 multiple-choice quiz questions" },
+        "practice": { "type": "array", "description": "Up to 15 worked practice exercises" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "gradeLevel",
+        "gradeNum",
+        "category",
+        "subject",
+        "subjectAm",
+        "titleEn",
+        "titleAm",
+        "descriptionEn",
+        "descriptionAm",
+        "instructor",
+        "totalMinutes",
+        "published",
+        "pdfSummaryPointsEn",
+        "pdfSummaryPointsAm",
+        "keyFormulas",
+        "lessons",
+        "quiz",
+        "practice",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExamPlan": {
+      "title": "ExamPlan",
+      "description": "Per-student National Exam countdown target and weekly revision checklist (owner and admin only).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "track": { "type": "string", "enum": ["G6_MINISTRY", "G8_MINISTRY", "G12_NATURAL", "G12_SOCIAL"] },
+        "targetDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "dailyHours": { "type": "number" },
+        "tasks": { "type": "array", "description": "Up to 40 weekly revision checklist items" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "track",
+        "targetDate",
+        "dailyHours",
+        "tasks",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -550,6 +727,22 @@
     "/studyGoals/{userId}": {
       "schema": { "$ref": "#/entities/StudyGoal" },
       "description": "Per-user Learn Online weekly study goals and daily streaks."
+    },
+    "/studentProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/StudentProfile" },
+      "description": "Private student registration profiles for the Online Learning portal."
+    },
+    "/courseEnrollments/{enrollmentId}": {
+      "schema": { "$ref": "#/entities/CourseEnrollment" },
+      "description": "Student course enrollments, completed lessons, quiz scores, and learning progress."
+    },
+    "/onlineCourses/{courseId}": {
+      "schema": { "$ref": "#/entities/OnlineCourseRecord" },
+      "description": "Admin-managed Online Learning courses, video lessons, PDF summary notes, quizzes, and practice exercises."
+    },
+    "/examPlans/{userId}": {
+      "schema": { "$ref": "#/entities/ExamPlan" },
+      "description": "Per-student National Exam countdown target date, track, daily goal, and weekly study checklist."
     }
   }
 }

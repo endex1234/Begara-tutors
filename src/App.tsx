@@ -4,7 +4,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, Bell, MessageSquare, Phone, Send, X } from 'lucide-react';
+import { ArrowRight, Bell, MapPin, MessageSquare, Phone, Send, X } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import {
@@ -33,8 +33,13 @@ import {
   type TutorReview,
 } from './types';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { HeaderNav, type ActiveSection } from './components/HeaderNav';
+import { BirhanLogoMark, HeaderNav, type ActiveSection } from './components/HeaderNav';
 import { HeroShowcase } from './components/HeroShowcase';
+import {
+  HomeAboutSection,
+  HomeContactSection,
+  HomeServicesSection,
+} from './components/HomeSections';
 import { DirectorySection } from './components/DirectorySection';
 import { TuitionPlannerSection } from './components/TuitionPlannerSection';
 import { ParentApplicationForm } from './components/ParentApplicationForm';
@@ -45,7 +50,7 @@ import { AdminPortalSection } from './components/AdminPortalSection';
 import { MatchProposalModal } from './components/MatchProposalModal';
 import { AssistantChatbot } from './components/AssistantChatbot';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { LearnOnlineSection } from './components/LearnOnlineSection';
+import { OnlineLearningPage } from './components/OnlineLearningPage';
 
 function BirhanTutorsApp() {
   const [lang, setLang] = useState<Language>(() => {
@@ -55,6 +60,25 @@ function BirhanTutorsApp() {
     }
     return 'en';
   });
+
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem('birhan_theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0B1120' : '#1D4ED8');
+    try {
+      localStorage.setItem('birhan_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
 
   const [activeSection, setActiveSection] = useState<ActiveSection>('directory');
   const [directoryTab, setDirectoryTab] = useState<'tutors' | 'parents'>('tutors');
@@ -92,6 +116,7 @@ function BirhanTutorsApp() {
   const t = TRANSLATIONS[lang];
 
   const [isAdmin, setIsAdmin] = useState(false);
+  const isSuperAdmin = Boolean(user?.emailVerified && user.email === 'nbrete2013@gmail.com');
 
   const handleChangeLang = (nextLang: Language) => {
     setLang(nextLang);
@@ -112,10 +137,17 @@ function BirhanTutorsApp() {
       setIsAdmin(false);
       return;
     }
+    if (user.email === 'nbrete2013@gmail.com') {
+      setIsAdmin(true);
+      return;
+    }
     let cancelled = false;
+    setIsAdmin(false);
     getDoc(doc(db, 'admins', user.uid))
-      .then(() => {
-        if (!cancelled) setIsAdmin(true);
+      .then((snap) => {
+        if (!cancelled && auth.currentUser?.uid === user.uid) {
+          setIsAdmin(snap.exists());
+        }
       })
       .catch(() => {
         if (!cancelled) setIsAdmin(false);
@@ -173,7 +205,8 @@ function BirhanTutorsApp() {
   const fetchStudyMaterials = useCallback(async () => {
     setLoadingMaterials(true);
     try {
-      const q = isAdmin
+      const useAdminQuery = Boolean(isAdmin && auth.currentUser);
+      const q = useAdminQuery
         ? query(collection(db, 'studyMaterials'), limit(60))
         : query(
             collection(db, 'studyMaterials'),
@@ -195,7 +228,14 @@ function BirhanTutorsApp() {
   }, [isAdmin]);
 
   const fetchUserRecords = useCallback(async () => {
-    if (!authReady || !user || !user.emailVerified) {
+    const activeAuthUser = auth.currentUser;
+    if (
+      !authReady ||
+      !user ||
+      !user.emailVerified ||
+      !activeAuthUser ||
+      activeAuthUser.uid !== user.uid
+    ) {
       setMyParentRequests([]);
       setMyTutorProfiles([]);
       setMyMatches([]);
@@ -207,20 +247,14 @@ function BirhanTutorsApp() {
       return;
     }
 
+    const uid = activeAuthUser.uid;
+
     try {
-      const uid = user.uid;
-      const [
-        myParentsSnap,
-        myTutorsSnap,
-        matchParentSnap,
-        matchTutorSnap,
-        logsParentSnap,
-        logsTutorSnap,
-        savedSnap,
-        goalSnap,
-        promoSnap,
-        threadSnap,
-      ] = await Promise.all([
+      // Ensure the client's auth ID token is attached before running protected list queries
+      await activeAuthUser.getIdToken();
+      if (!auth.currentUser || auth.currentUser.uid !== uid) return;
+
+      const results = await Promise.allSettled([
         getDocs(
           query(
             collection(db, 'parents'),
@@ -270,61 +304,115 @@ function BirhanTutorsApp() {
             limit(40)
           )
         ),
-        getDoc(doc(db, 'studyGoals', uid)).catch(() => null),
+        getDoc(doc(db, 'studyGoals', uid)),
         getDocs(
           query(
             collection(db, 'promoCodes'),
             where('active', '==', true),
             limit(50)
           )
-        ).catch(() => null),
-        getDoc(doc(db, 'supportThreads', uid)).catch(() => null),
+        ),
+        getDoc(doc(db, 'supportThreads', uid)),
       ]);
 
-      setMyParentRequests(
-        myParentsSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<ParentRequest, 'id'>),
-        }))
-      );
-      setMyTutorProfiles(
-        myTutorsSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<TutorProfile, 'id'>),
-        }))
-      );
+      // Ignore stale responses if the user signed out or switched accounts mid-request
+      if (!auth.currentUser || auth.currentUser.uid !== uid) return;
 
-      const mergedMap = new Map<string, MatchAgreement>();
-      [...matchParentSnap.docs, ...matchTutorSnap.docs].forEach((d) => {
-        mergedMap.set(d.id, {
-          id: d.id,
-          ...(d.data() as Omit<MatchAgreement, 'id'>),
+      const [
+        myParentsRes,
+        myTutorsRes,
+        matchParentRes,
+        matchTutorRes,
+        logsParentRes,
+        logsTutorRes,
+        savedRes,
+        goalRes,
+        promoRes,
+        threadRes,
+      ] = results;
+
+      const labeledFailures: Array<{ path: string; reason: unknown }> = [];
+      const checkResult = <T,>(
+        res: PromiseSettledResult<T>,
+        path: string,
+        optional = false
+      ): T | null => {
+        if (res.status === 'fulfilled') return res.value;
+        if (!optional) labeledFailures.push({ path, reason: res.reason });
+        return null;
+      };
+
+      const myParentsSnap = checkResult(myParentsRes, 'parents');
+      const myTutorsSnap = checkResult(myTutorsRes, 'tutors');
+      const matchParentSnap = checkResult(matchParentRes, 'matchAgreements');
+      const matchTutorSnap = checkResult(matchTutorRes, 'matchAgreements');
+      const logsParentSnap = checkResult(logsParentRes, 'sessionLogs');
+      const logsTutorSnap = checkResult(logsTutorRes, 'sessionLogs');
+      const savedSnap = checkResult(savedRes, 'savedStudyItems');
+      const goalSnap = checkResult(goalRes, 'studyGoals', true);
+      const promoSnap = checkResult(promoRes, 'promoCodes', true);
+      const threadSnap = checkResult(threadRes, 'supportThreads', true);
+
+      if (myParentsSnap) {
+        setMyParentRequests(
+          myParentsSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ParentRequest, 'id'>),
+          }))
+        );
+      }
+      if (myTutorsSnap) {
+        setMyTutorProfiles(
+          myTutorsSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<TutorProfile, 'id'>),
+          }))
+        );
+      }
+
+      if (matchParentSnap || matchTutorSnap) {
+        const mergedMap = new Map<string, MatchAgreement>();
+        [
+          ...(matchParentSnap?.docs || []),
+          ...(matchTutorSnap?.docs || []),
+        ].forEach((d) => {
+          mergedMap.set(d.id, {
+            id: d.id,
+            ...(d.data() as Omit<MatchAgreement, 'id'>),
+          });
         });
-      });
-      setMyMatches(Array.from(mergedMap.values()));
+        setMyMatches(Array.from(mergedMap.values()));
+      }
 
-      const mergedLogs = new Map<string, SessionLog>();
-      [...logsParentSnap.docs, ...logsTutorSnap.docs].forEach((d) => {
-        mergedLogs.set(d.id, {
-          id: d.id,
-          ...(d.data() as Omit<SessionLog, 'id'>),
+      if (logsParentSnap || logsTutorSnap) {
+        const mergedLogs = new Map<string, SessionLog>();
+        [
+          ...(logsParentSnap?.docs || []),
+          ...(logsTutorSnap?.docs || []),
+        ].forEach((d) => {
+          mergedLogs.set(d.id, {
+            id: d.id,
+            ...(d.data() as Omit<SessionLog, 'id'>),
+          });
         });
-      });
-      setMySessionLogs(Array.from(mergedLogs.values()));
+        setMySessionLogs(Array.from(mergedLogs.values()));
+      }
 
-      setSavedStudyItems(
-        savedSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<SavedStudyItem, 'id'>),
-        }))
-      );
+      if (savedSnap) {
+        setSavedStudyItems(
+          savedSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<SavedStudyItem, 'id'>),
+          }))
+        );
+      }
 
       if (goalSnap && goalSnap.exists()) {
         setStudyGoal({
           id: goalSnap.id,
           ...(goalSnap.data() as Omit<StudyGoal, 'id'>),
         });
-      } else {
+      } else if (goalRes.status === 'fulfilled') {
         setStudyGoal(null);
       }
 
@@ -343,13 +431,23 @@ function BirhanTutorsApp() {
         const seenMs = Number(localStorage.getItem(lastSeenKey) || '0');
         setUnreadMessagesCount(lastRole === 'admin' && updatedMs > seenMs ? 1 : 0);
       }
+
+      if (labeledFailures.length > 0 && auth.currentUser?.uid === uid) {
+        const failedPaths = Array.from(new Set(labeledFailures.map((f) => f.path))).join('|');
+        const firstErr = labeledFailures[0].reason;
+        const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+        console.warn('Some user records could not be loaded:', failedPaths, msg);
+      }
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'user_records');
+      if (!auth.currentUser || auth.currentUser.uid !== uid) return;
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn('Skipping user record refresh after auth/network change:', msg);
     }
   }, [authReady, user, isAdmin]);
 
   const fetchAdminRecords = useCallback(async () => {
-    if (!authReady || !isAdmin) {
+    const activeAuthUser = auth.currentUser;
+    if (!authReady || !isAdmin || !activeAuthUser || !user || activeAuthUser.uid !== user.uid) {
       setAdminParents([]);
       setAdminTutors([]);
       setAdminMatches([]);
@@ -358,7 +456,12 @@ function BirhanTutorsApp() {
       return;
     }
 
+    const uid = activeAuthUser.uid;
+
     try {
+      await activeAuthUser.getIdToken();
+      if (!auth.currentUser || auth.currentUser.uid !== uid) return;
+
       const [
         allParentsSnap,
         allTutorsSnap,
@@ -374,6 +477,8 @@ function BirhanTutorsApp() {
         getDocs(query(collection(db, 'promoCodes'), limit(100))).catch(() => null),
         getDocs(query(collection(db, 'supportThreads'), limit(100))),
       ]);
+
+      if (!auth.currentUser || auth.currentUser.uid !== uid) return;
 
       setAdminParents(
         allParentsSnap.docs.map((d) => ({
@@ -412,9 +517,10 @@ function BirhanTutorsApp() {
       ).length;
       setUnreadMessagesCount(unreadForAdmin);
     } catch (err) {
+      if (!auth.currentUser || auth.currentUser.uid !== uid) return;
       handleFirestoreError(err, OperationType.LIST, 'admin_records');
     }
-  }, [authReady, isAdmin]);
+  }, [authReady, isAdmin, user]);
 
   const refreshAll = useCallback(() => {
     fetchPublicDirectory();
@@ -448,6 +554,20 @@ function BirhanTutorsApp() {
   };
 
   const handleSignOut = async () => {
+    setMyParentRequests([]);
+    setMyTutorProfiles([]);
+    setMyMatches([]);
+    setMySessionLogs([]);
+    setSavedStudyItems([]);
+    setStudyGoal(null);
+    setActivePromoCodes([]);
+    setAdminParents([]);
+    setAdminTutors([]);
+    setAdminMatches([]);
+    setAdminSessionLogs([]);
+    setAdminPromoCodes([]);
+    setUnreadMessagesCount(0);
+    setIsAdmin(false);
     try {
       await signOutUser();
     } catch (err) {
@@ -496,10 +616,14 @@ function BirhanTutorsApp() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
       <OfflineIndicator t={t} />
       <HeaderNav
         t={t}
+        lang={lang}
+        onChangeLang={handleChangeLang}
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
         activeSection={activeSection}
         onNavigate={(section) => {
           if (section === 'messages') markMessagesSeen();
@@ -507,7 +631,7 @@ function BirhanTutorsApp() {
         }}
         onGoHome={goHomeTop}
         user={user}
-        isAdmin={isAdmin}
+        isAdmin={isAdmin || isSuperAdmin}
         unreadMessagesCount={unreadMessagesCount}
         pendingAdminCount={pendingAdminCount}
         approvedMatchCount={approvedMatchCount}
@@ -518,10 +642,10 @@ function BirhanTutorsApp() {
       {user &&
         !dismissedAlerts &&
         (unreadMessagesCount > 0 || pendingAdminCount > 0 || approvedMatchCount > 0) && (
-          <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-2 text-xs text-emerald-950 no-print">
+          <div className="bg-blue-50 dark:bg-blue-950/50 border-b border-blue-200 dark:border-blue-800/70 px-4 py-2 text-xs text-blue-950 dark:text-blue-100 no-print">
             <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-3">
-                <Bell className="w-3.5 h-3.5 text-[#0F766E] shrink-0" />
+                <Bell className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400 shrink-0" />
                 {unreadMessagesCount > 0 && (
                   <button
                     type="button"
@@ -529,7 +653,7 @@ function BirhanTutorsApp() {
                       markMessagesSeen();
                       navigateToSection('messages');
                     }}
-                    className="font-semibold underline hover:text-[#0F766E]"
+                    className="font-semibold underline hover:text-[#1D4ED8] dark:hover:text-blue-300"
                   >
                     {unreadMessagesCount} {t.unreadMessagesAlert}
                   </button>
@@ -538,7 +662,7 @@ function BirhanTutorsApp() {
                   <button
                     type="button"
                     onClick={() => navigateToSection('admin')}
-                    className="font-semibold underline hover:text-[#0F766E]"
+                    className="font-semibold underline hover:text-[#1D4ED8] dark:hover:text-blue-300"
                   >
                     {pendingAdminCount} {t.pendingAdminAlert}
                   </button>
@@ -547,7 +671,7 @@ function BirhanTutorsApp() {
                   <button
                     type="button"
                     onClick={() => navigateToSection('agreements')}
-                    className="font-semibold underline hover:text-[#0F766E]"
+                    className="font-semibold underline hover:text-[#1D4ED8] dark:hover:text-blue-300"
                   >
                     {t.approvedMatchAlert}
                   </button>
@@ -556,7 +680,7 @@ function BirhanTutorsApp() {
               <button
                 type="button"
                 onClick={() => setDismissedAlerts(true)}
-                className="p-0.5 text-emerald-700 hover:text-emerald-950"
+                className="p-0.5 text-emerald-700 dark:text-blue-300 hover:text-blue-950 dark:hover:text-white"
                 aria-label="Dismiss alert"
               >
                 <X className="w-3.5 h-3.5" />
@@ -592,6 +716,9 @@ function BirhanTutorsApp() {
               onChangeTab={setDirectoryTab}
               tutors={publicTutors}
               parentRequests={publicParents}
+              myParentRequests={myParentRequests}
+              sessionLogs={isAdmin ? adminSessionLogs : mySessionLogs}
+              matches={isAdmin ? adminMatches : myMatches}
               reviews={publicReviews}
               loading={loadingDirectory}
               onProposeWithTutor={(tutor) => {
@@ -606,6 +733,38 @@ function BirhanTutorsApp() {
                 setProposeIsTrial(false);
                 setProposeParent(req);
               }}
+              onOpenSafetyChat={(prefill) => {
+                try {
+                  sessionStorage.setItem('birhan_chat_prefill', prefill);
+                } catch {
+                  // Ignore storage errors
+                }
+                if (user) {
+                  openChat({
+                    kind: 'support',
+                    threadId: user.uid,
+                    userDisplayName: user.displayName || user.email?.split('@')[0] || 'Member',
+                    userRole:
+                      myTutorProfiles.length > 0 && myParentRequests.length === 0
+                        ? 'tutor'
+                        : 'parent',
+                  });
+                } else {
+                  navigateToSection('messages');
+                }
+              }}
+            />
+
+            <HomeAboutSection
+              lang={lang}
+              onGoParentForm={() => navigateToSection('parent-apply')}
+            />
+
+            <HomeServicesSection
+              lang={lang}
+              onGoParentForm={() => navigateToSection('parent-apply')}
+              onGoTutorForm={() => navigateToSection('tutor-apply')}
+              onGoLearnOnline={() => navigateToSection('learn')}
             />
 
             <TuitionPlannerSection
@@ -615,17 +774,25 @@ function BirhanTutorsApp() {
               onGoTutorForm={() => navigateToSection('tutor-apply')}
             />
 
+            <HomeContactSection
+              lang={lang}
+              onGoParentForm={() => navigateToSection('parent-apply')}
+              onGoTutorForm={() => navigateToSection('tutor-apply')}
+              onGoLearnOnline={() => navigateToSection('learn')}
+              onGoMessages={() => navigateToSection('messages')}
+            />
+
             {/* Bottom Role Entry CTA Band */}
-            <section className="bg-white border-b border-slate-200 py-12 lg:py-14">
+            <section className="bg-white dark:bg-[#0F172A] border-b border-slate-200 dark:border-slate-800 py-12 lg:py-14">
               <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-5">
                 <div className="space-y-2">
-                  <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
+                  <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 tracking-tight text-balance">
                     {t.ctaBannerTitle}{' '}
-                    <span className="text-[#0F766E]">
+                    <span className="text-[#1D4ED8] dark:text-blue-400">
                       · {TRANSLATIONS[lang === 'en' ? 'am' : 'en'].ctaBannerTitle}
                     </span>
                   </h2>
-                  <p className="text-sm sm:text-base text-slate-600">
+                  <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300">
                     {t.ctaBannerSubtitle} · {TRANSLATIONS[lang === 'en' ? 'am' : 'en'].ctaBannerSubtitle}
                   </p>
                 </div>
@@ -634,11 +801,11 @@ function BirhanTutorsApp() {
                   <button
                     type="button"
                     onClick={() => navigateToSection('parent-apply')}
-                    className="group inline-flex items-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-[#0F766E] rounded-xl hover:bg-[#115E59] transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
+                    className="group inline-flex items-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] dark:bg-blue-600 dark:hover:bg-blue-500 transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
                   >
                     <span className="flex flex-col items-start text-left leading-tight">
                       <span>{t.heroPrimaryCta}</span>
-                      <span className="text-[11px] font-medium text-emerald-100 mt-0.5">
+                      <span className="text-[11px] font-medium text-blue-100 mt-0.5">
                         {TRANSLATIONS[lang === 'en' ? 'am' : 'en'].heroPrimaryCta}
                       </span>
                     </span>
@@ -648,7 +815,7 @@ function BirhanTutorsApp() {
                   <button
                     type="button"
                     onClick={() => navigateToSection('tutor-apply')}
-                    className="group inline-flex items-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
+                    className="group inline-flex items-center gap-3 px-5 py-3 text-sm font-semibold text-white bg-slate-900 dark:bg-slate-800 dark:border dark:border-slate-700 rounded-xl hover:bg-slate-800 dark:hover:bg-slate-700 transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
                   >
                     <span className="flex flex-col items-start text-left leading-tight">
                       <span>{t.heroSecondaryCta}</span>
@@ -662,12 +829,12 @@ function BirhanTutorsApp() {
                   <button
                     type="button"
                     onClick={() => navigateToSection('messages')}
-                    className="group inline-flex items-center gap-3 px-5 py-3 text-sm font-semibold text-[#0F766E] bg-white border border-[#0F766E]/40 rounded-xl hover:bg-emerald-50 hover:border-[#0F766E] transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
+                    className="group inline-flex items-center gap-3 px-5 py-3 text-sm font-semibold text-[#1D4ED8] dark:text-blue-300 bg-white dark:bg-slate-900 border border-[#1D4ED8]/40 dark:border-blue-500/40 rounded-xl hover:bg-blue-50 dark:hover:bg-blue-950/50 hover:border-[#1D4ED8] dark:hover:border-blue-400 transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
                   >
-                    <MessageSquare className="w-4 h-4 text-[#0F766E] shrink-0" />
+                    <MessageSquare className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400 shrink-0" />
                     <span className="flex flex-col items-start text-left leading-tight">
                       <span>MESSAGE ME</span>
-                      <span className="text-[11px] font-medium text-slate-600 mt-0.5">
+                      <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400 mt-0.5">
                         {lang === 'en' ? TRANSLATIONS.am.navMessages : t.navMessages}
                       </span>
                     </span>
@@ -677,11 +844,11 @@ function BirhanTutorsApp() {
                   <button
                     type="button"
                     onClick={() => navigateToSection('learn')}
-                    className="group inline-flex items-center gap-3 px-5 py-3 text-sm font-semibold text-slate-800 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 hover:border-slate-300 transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
+                    className="group inline-flex items-center gap-3 px-5 py-3 text-sm font-semibold text-slate-800 dark:text-slate-100 bg-[#F8FAFC] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-600 transition-all duration-200 shadow-sm hover:-translate-y-0.5 hover:shadow-md whitespace-nowrap shrink-0"
                   >
                     <span className="flex flex-col items-start text-left leading-tight">
                       <span>{t.navLearnOnline}</span>
-                      <span className="text-[11px] font-medium text-slate-500 mt-0.5">
+                      <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
                         {lang === 'en' ? TRANSLATIONS.am.navLearnOnline : t.navLearnOnline}
                       </span>
                     </span>
@@ -695,9 +862,10 @@ function BirhanTutorsApp() {
 
         {activeSection === 'learn' && (
           <div className="animate-view-enter">
-            <LearnOnlineSection
+            <OnlineLearningPage
               t={t}
               lang={lang}
+              onChangeLang={handleChangeLang}
               user={user}
               isAdmin={isAdmin}
               materials={studyMaterials}
@@ -708,6 +876,7 @@ function BirhanTutorsApp() {
               onRefreshMaterials={fetchStudyMaterials}
               onRefreshSavedItems={fetchUserRecords}
               onRefreshStudyGoal={fetchUserRecords}
+              onOpenAdmin={() => navigateToSection('admin')}
               onBack={goHomeTop}
             />
           </div>
@@ -786,7 +955,8 @@ function BirhanTutorsApp() {
               t={t}
               lang={lang}
               user={user}
-              isAdmin={isAdmin}
+              isAdmin={isAdmin || isSuperAdmin}
+              isSuperAdmin={isSuperAdmin}
               allParents={adminParents}
               allTutors={adminTutors}
               allMatches={adminMatches}
@@ -803,34 +973,42 @@ function BirhanTutorsApp() {
         )}
       </main>
 
-      <footer className="bg-white border-t border-slate-200/90 py-8 no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 text-xs text-slate-500">
-          <div className="font-semibold text-slate-900">{t.footerCredit}</div>
+      <footer className="bg-white dark:bg-[#0F172A] border-t border-slate-200/90 dark:border-slate-800 py-8 no-print">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex items-center gap-2.5 font-semibold text-slate-900 dark:text-slate-100">
+            <BirhanLogoMark className="w-8 h-8 rounded-lg" />
+            <span>{t.footerCredit}</span>
+          </div>
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-slate-700 font-medium">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-slate-700 dark:text-slate-300 font-medium">
+            <a
+              href="tel:0948039021"
+              className="inline-flex items-center gap-1.5 font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline font-mono-nums"
+            >
+              <Phone className="w-3.5 h-3.5" />
+              <span>0948039021</span>
+            </a>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">/</span>
             <a
               href="tel:0703144821"
-              className="inline-flex items-center gap-1.5 hover:text-[#0F766E] transition-colors font-mono-nums"
+              className="font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline font-mono-nums"
             >
-              <Phone className="w-3.5 h-3.5 text-[#0F766E]" />
-              <span>0703144821</span>
+              0703144821
             </a>
-            <span aria-hidden="true" className="text-slate-300">/</span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400" />
+              <span>Jemo, Addis Ababa</span>
+            </span>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
             <a
-              href="tel:0925783645"
-              className="hover:text-[#0F766E] transition-colors font-mono-nums"
-            >
-              0925783645
-            </a>
-            <span aria-hidden="true" className="text-slate-300">·</span>
-            <a
-              href="https://t.me/index-19"
+              href="https://t.me/+251948039021"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 hover:text-[#0F766E] transition-colors"
+              className="inline-flex items-center gap-1.5 hover:text-[#1D4ED8] dark:hover:text-blue-400 transition-colors"
             >
-              <Send className="w-3.5 h-3.5 text-[#0F766E]" />
-              <span>Telegram: @index-19</span>
+              <Send className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400" />
+              <span>Telegram: +251 948 039 021</span>
             </a>
           </div>
 

@@ -260,21 +260,21 @@ export const GlossaryCheatSheet: React.FC<GlossaryCheatSheetProps> = ({ t, lang 
   };
 
   return (
-    <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-5">
+    <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="font-display text-lg font-bold text-slate-900 inline-flex items-center gap-2">
-            <BookMarked className="w-5 h-5 text-[#0F766E]" />
+          <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
+            <BookMarked className="w-5 h-5 text-[#1D4ED8] dark:text-blue-400" />
             <span>{t.glossaryHubTab} — 4-Language Cheat Sheet</span>
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Offline reference cards pairing English, Amharic, Afaan Oromoo &amp; Tigrigna formulas and concepts.
           </p>
         </div>
         <button
           type="button"
           onClick={() => window.print()}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 bg-[#F8FAFC] border border-slate-200 rounded-xl hover:bg-slate-100 no-print"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 no-print"
         >
           <Printer className="w-3.5 h-3.5" />
           <span>Print Cards</span>
@@ -283,13 +283,13 @@ export const GlossaryCheatSheet: React.FC<GlossaryCheatSheetProps> = ({ t, lang 
 
       <div className="flex flex-col sm:flex-row gap-3 no-print">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search term or formula (e.g. Pythagoras, Mole, Ohm)..."
-            className="w-full pl-9 pr-3 py-2 text-xs bg-[#F8FAFC] border border-slate-200 rounded-xl focus:outline-none focus:border-[#0F766E]"
+            className="w-full pl-9 pr-3 py-2 text-xs bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:border-[#1D4ED8]"
           />
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -300,8 +300,8 @@ export const GlossaryCheatSheet: React.FC<GlossaryCheatSheetProps> = ({ t, lang 
               onClick={() => setSubject(subj)}
               className={`px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors ${
                 subject === subj
-                  ? 'bg-[#0F766E] text-white border-[#0F766E]'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                  : 'bg-white dark:bg-[#111827] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/80'
               }`}
             >
               {subj === 'ALL' ? 'All Subjects' : subj}
@@ -314,42 +314,42 @@ export const GlossaryCheatSheet: React.FC<GlossaryCheatSheetProps> = ({ t, lang 
         {filtered.map((entry) => (
           <div
             key={entry.id}
-            className="p-4 rounded-xl border border-slate-200/90 bg-[#F8FAFC]/70 space-y-2.5 flex flex-col justify-between"
+            className="p-4 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-[#F8FAFC]/70 dark:bg-slate-900/60 space-y-2.5 flex flex-col justify-between"
           >
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F766E]">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#1D4ED8] dark:text-blue-400">
                   {entry.subject}
                 </span>
                 {isSpeechSupported() && (
                   <button
                     type="button"
                     onClick={() => handleSpeak(entry)}
-                    className="p-1 text-slate-400 hover:text-[#0F766E] rounded no-print"
+                    className="p-1 text-slate-400 dark:text-slate-500 hover:text-[#1D4ED8] dark:hover:text-blue-400 rounded no-print"
                     aria-label={`Listen to ${entry.en}`}
                   >
                     {speakingId === entry.id ? (
-                      <VolumeX className="w-3.5 h-3.5 text-[#0F766E]" />
+                      <VolumeX className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400" />
                     ) : (
                       <Volume2 className="w-3.5 h-3.5" />
                     )}
                   </button>
                 )}
               </div>
-              <h4 className="font-display text-sm font-bold text-slate-900">{entry.en}</h4>
-              <div className="grid grid-cols-1 gap-0.5 text-[11px] text-slate-600">
+              <h4 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">{entry.en}</h4>
+              <div className="grid grid-cols-1 gap-0.5 text-[11px] text-slate-600 dark:text-slate-400">
                 <span>
-                  <strong className="text-slate-500 font-medium">አማ:</strong> {entry.am}
+                  <strong className="text-slate-500 dark:text-slate-400 font-medium">አማ:</strong> {entry.am}
                 </span>
                 <span>
-                  <strong className="text-slate-500 font-medium">OM:</strong> {entry.om}
+                  <strong className="text-slate-500 dark:text-slate-400 font-medium">OM:</strong> {entry.om}
                 </span>
                 <span>
-                  <strong className="text-slate-500 font-medium">ትግ:</strong> {entry.ti}
+                  <strong className="text-slate-500 dark:text-slate-400 font-medium">ትግ:</strong> {entry.ti}
                 </span>
               </div>
             </div>
-            <div className="pt-2 border-t border-slate-200/80 font-mono-nums text-xs text-slate-800">
+            <div className="pt-2 border-t border-slate-200/80 dark:border-slate-800/80 font-mono-nums text-xs text-slate-800 dark:text-slate-200">
               {entry.formulaOrNote}
             </div>
           </div>
