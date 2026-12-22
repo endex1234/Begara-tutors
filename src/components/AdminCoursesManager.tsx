@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   query,
@@ -12,24 +13,30 @@ import {
 } from 'firebase/firestore';
 import {
   AlertCircle,
+  BarChart3,
   BookOpen,
   CheckCircle2,
+  Cpu,
   Eye,
   EyeOff,
   FileText,
+  Globe,
   GraduationCap,
   HelpCircle,
+  Layers,
   Pencil,
   Plus,
   Trash2,
   Video,
   X,
+  Youtube,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   GradeLevel,
   Language,
+  LearningSettings,
   OnlineCourse,
   OnlineSubjectCategory,
 } from '../types';
@@ -41,6 +48,34 @@ import {
   parseGradeNum,
   type RawFirestoreCourse,
 } from '../utils/onlineCourseMapper';
+import {
+  DEFAULT_LEARNING_SETTINGS,
+  normalizeLearningSettings,
+  type ServerProviderAvailability,
+} from '../utils/learningConfig';
+import {
+  AdminAiProvidersPanel,
+  AdminLearningAnalyticsPanel,
+  AdminLessonNotesPanel,
+  AdminSubjectsGradesPanel,
+  AdminVideoLessonsPanel,
+} from './AdminOnlineLearningPanels';
+import {
+  AdminBrokerSessionsPanel,
+  AdminExternalPlatformsPanel,
+  AdminQuestionBankPanel,
+} from './AdminBrokerPanels';
+
+type AdminLearningTab =
+  | 'courses'
+  | 'platforms'
+  | 'questions'
+  | 'broker'
+  | 'videos'
+  | 'notes'
+  | 'taxonomy'
+  | 'ai'
+  | 'analytics';
 
 interface AdminCoursesManagerProps {
   lang: Language;
@@ -126,6 +161,12 @@ export const AdminCoursesManager: React.FC<AdminCoursesManagerProps> = ({
   onRefresh,
 }) => {
   const isAm = lang === 'am';
+  const [subTab, setSubTab] = useState<AdminLearningTab>('platforms');
+  const [learningSettings, setLearningSettings] = useState<LearningSettings>(
+    DEFAULT_LEARNING_SETTINGS
+  );
+  const [serverProviders, setServerProviders] =
+    useState<ServerProviderAvailability | null>(null);
 
   const [courses, setCourses] = useState<OnlineCourse[]>([]);
   const [loading, setLoading] = useState(false);
@@ -133,6 +174,36 @@ export const AdminCoursesManager: React.FC<AdminCoursesManagerProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  const loadLearningConfig = useCallback(async () => {
+    try {
+      const snap = await getDoc(doc(db, 'learningSettings', 'config'));
+      if (snap.exists()) {
+        setLearningSettings(normalizeLearningSettings(snap.data() as Partial<LearningSettings>));
+      }
+    } catch {
+      // Fallback to defaults if config doc doesn't exist yet
+    }
+  }, []);
+
+  const loadServerProviders = useCallback(async () => {
+    try {
+      const res = await fetch('/api/learning/providers');
+      if (res.ok) {
+        const data = (await res.json()) as ServerProviderAvailability;
+        setServerProviders(data);
+      }
+    } catch {
+      setServerProviders(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isAdmin) {
+      loadLearningConfig();
+      loadServerProviders();
+    }
+  }, [isAdmin, loadLearningConfig, loadServerProviders]);
 
   // Editor visibility & active editing id
   const [showEditor, setShowEditor] = useState(false);
@@ -494,6 +565,36 @@ export const AdminCoursesManager: React.FC<AdminCoursesManagerProps> = ({
     }
   };
 
+  const tabGroups: Array<{
+    groupLabel: string;
+    tabs: Array<{ id: AdminLearningTab; label: string; icon: React.ComponentType<{ className?: string }> }>;
+  }> = [
+    {
+      groupLabel: isAm ? 'መድረክ' : 'Broker',
+      tabs: [
+        { id: 'platforms', label: isAm ? 'ውጫዊ መድረኮች' : 'Platforms', icon: Globe },
+        { id: 'questions', label: isAm ? 'የጥያቄ ባንክ' : 'Question Bank', icon: HelpCircle },
+        { id: 'broker', label: isAm ? 'ክፍለ-ጊዜ እና ዕቅዶች' : 'Sessions & Plans', icon: BarChart3 },
+      ],
+    },
+    {
+      groupLabel: isAm ? 'ይዘት' : 'Content',
+      tabs: [
+        { id: 'courses', label: isAm ? 'ኮርሶች' : 'Courses', icon: BookOpen },
+        { id: 'videos', label: isAm ? 'ቪዲዮዎች' : 'Videos', icon: Youtube },
+        { id: 'notes', label: isAm ? 'ማስታወሻዎች' : 'Notes', icon: FileText },
+      ],
+    },
+    {
+      groupLabel: isAm ? 'ቅንብሮች' : 'Config & AI',
+      tabs: [
+        { id: 'taxonomy', label: isAm ? 'ክፍሎች' : 'Grades & Subjects', icon: Layers },
+        { id: 'ai', label: isAm ? 'AI አቅራቢዎች' : 'AI Providers', icon: Cpu },
+        { id: 'analytics', label: isAm ? 'AI አጠቃቀም' : 'AI Usage', icon: BarChart3 },
+      ],
+    },
+  ];
+
   return (
     <div className="space-y-6">
       {/* Header Banner */}
@@ -501,28 +602,131 @@ export const AdminCoursesManager: React.FC<AdminCoursesManagerProps> = ({
         <div className="space-y-1.5">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/45 text-[11px] font-bold text-amber-300">
             <GraduationCap className="w-3.5 h-3.5" />
-            <span>{isAm ? 'የኦንላይን ኮርስ እና ቪዲዮ አስተዳዳሪ' : 'Admin Course & Video Manager'}</span>
+            <span>{isAm ? 'የኦንላይን ትምህርት አስተዳዳሪ ማዕከል' : 'Online Learning Admin Hub'}</span>
           </div>
           <h3 className="font-display text-lg sm:text-xl font-extrabold">
             {isAm
-              ? 'ኮርሶችን፣ የቪዲዮ ትምህርቶችን፣ PDF ማስታወሻዎችን እና ፈተናዎችን ያስተዳድሩ'
-              : 'Create & Manage Live Courses, Video Lessons & Quizzes'}
+              ? 'ኮርሶችን፣ የዩቲዩብ ቪዲዮዎችን፣ ማስታወሻዎችን፣ AI እና እድገትን ያስተዳድሩ'
+              : 'Manage Courses, YouTube Videos, Notes, AI Providers & Student Progress'}
           </h3>
           <p className="text-xs sm:text-sm text-blue-100 max-w-2xl leading-relaxed">
             {isAm
-              ? 'እዚህ የሚጨምሯቸው የታተሙ ኮርሶች ከመሠረታዊዎቹ የ1ኛ–12ኛ ክፍል ኮርሶች ጎን ለጎን በኦንላይን ትምህርት ገጽ ላይ ወዲያውኑ ይታያሉ።'
-              : 'Published courses appear live on the Online Learning page alongside the built-in Grades 1–12 catalog. Supports YouTube, Vimeo, and direct MP4 video links.'}
+              ? 'እዚህ የሚጨምሯቸው ትምህርቶች፣ ቪዲዮዎች እና AI ቅንብሮች በኦንላይን ትምህርት ገጽ ላይ ወዲያውኑ ይተገበራሉ።'
+              : 'Updates publish directly to the Online Learning section for Grades KG 1–12 across English, Amharic, Afaan Oromo, and Tigrigna.'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0F172A] text-xs sm:text-sm font-extrabold shadow-sm shrink-0 transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{isAm ? 'አዲስ ኮርስ ጨምር' : 'New Course'}</span>
-        </button>
+        {subTab === 'courses' && (
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0F172A] text-xs sm:text-sm font-extrabold shadow-sm shrink-0 transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{isAm ? 'አዲስ ኮርስ ጨምር' : 'New Course'}</span>
+          </button>
+        )}
       </div>
+
+      {/* Grouped Admin Navigation: Broker | Content | Config & AI */}
+      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-3 flex flex-wrap gap-x-5 gap-y-3 items-center">
+        {tabGroups.map((grp, gIdx) => (
+          <div
+            key={grp.groupLabel}
+            className={`flex flex-wrap items-center gap-1.5 ${
+              gIdx > 0 ? 'sm:border-l sm:border-slate-200 sm:dark:border-slate-800 sm:pl-5' : ''
+            }`}
+          >
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+              {grp.groupLabel}
+            </span>
+            {grp.tabs.map((tab) => {
+              const Icon = tab.icon;
+              const active = subTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSubTab(tab.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#1D4ED8] text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+
+      {subTab === 'videos' && (
+        <AdminVideoLessonsPanel
+          user={user}
+          isAdmin={isAdmin}
+          settings={learningSettings}
+          serverProviders={serverProviders}
+          onChanged={onRefresh}
+        />
+      )}
+
+      {subTab === 'notes' && (
+        <AdminLessonNotesPanel
+          user={user}
+          isAdmin={isAdmin}
+          settings={learningSettings}
+        />
+      )}
+
+      {subTab === 'taxonomy' && (
+        <AdminSubjectsGradesPanel
+          user={user}
+          settings={learningSettings}
+          onSaved={setLearningSettings}
+        />
+      )}
+
+      {subTab === 'ai' && (
+        <AdminAiProvidersPanel
+          user={user}
+          settings={learningSettings}
+          serverProviders={serverProviders}
+          onRefreshStatus={loadServerProviders}
+          onSaved={setLearningSettings}
+        />
+      )}
+
+      {subTab === 'platforms' && (
+        <AdminExternalPlatformsPanel
+          user={user}
+          isAdmin={isAdmin}
+          settings={learningSettings}
+        />
+      )}
+
+      {subTab === 'questions' && (
+        <AdminQuestionBankPanel
+          user={user}
+          isAdmin={isAdmin}
+          settings={learningSettings}
+        />
+      )}
+
+      {subTab === 'broker' && (
+        <AdminBrokerSessionsPanel
+          user={user}
+          isAdmin={isAdmin}
+          settings={learningSettings}
+          onSavedSettings={setLearningSettings}
+        />
+      )}
+
+      {subTab === 'analytics' && <AdminLearningAnalyticsPanel isAdmin={isAdmin} />}
+
+      {subTab === 'courses' && (
+      <div className="space-y-6">
 
       {banner && (
         <div
@@ -1213,6 +1417,8 @@ export const AdminCoursesManager: React.FC<AdminCoursesManagerProps> = ({
           </div>
         )}
       </div>
+      </div>
+      )}
     </div>
   );
 };

@@ -16,6 +16,7 @@ import {
   type TranslationDict,
 } from '../i18n/translations';
 import { SAMPLE_BABY_STUDENT_REQUEST, SAMPLE_TUTOR, type Language } from '../types';
+import heroWhiteboardImg from '../assets/images/teacher_whiteboard_seamless_1797857305676.jpg';
 
 interface HeroShowcaseProps {
   lang: Language;
@@ -246,8 +247,9 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
               <div className="relative aspect-[16/10] w-full overflow-hidden bg-blue-100 dark:bg-slate-800">
                 {!heroImgError ? (
                   <img
-                    src="/assets/aistudio/teacher_whiteboard_hero.jpg"
-                    alt="Birhan Tutors teacher explaining mathematics on a whiteboard to three smiling students"
+                    src={heroWhiteboardImg}
+                    alt="Birhan Tutors teacher explaining algebra and geometry at a whiteboard while three students in blue uniforms write notes in their notebooks"
+                    referrerPolicy="no-referrer"
                     onError={() => setHeroImgError(true)}
                     className="w-full h-full object-cover object-center"
                   />

@@ -21,16 +21,26 @@ import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { formatGradeLabel, type TranslationDict } from '../i18n/translations';
 import type {
+  AgencyComplaint,
+  AgencySettings,
   ChatTarget,
   Language,
   MatchAgreement,
   ParentRequest,
   PaymentMethod,
+  PaymentReceipt,
   SavedStudyItem,
   SessionLog,
   TutorProfile,
   TutorReview,
 } from '../types';
+import {
+  getEffectiveAssignmentRef,
+  getEffectiveTutoringMethod,
+  RECEIPT_STATUS_META,
+  WORKFLOW_STATUS_META,
+} from '../utils/commission';
+import { createNotification } from '../utils/agencyActions';
 import {
   fetchAndDownloadPrivateFile,
   processHandwritingSampleUpload,
@@ -42,6 +52,8 @@ import { ReceiptModal } from './ReceiptModal';
 import { ReminderCardModal } from './ReminderCardModal';
 import { SafetyGuaranteeModal } from './SafetyGuaranteeModal';
 import { WeeklyReportModal } from './WeeklyReportModal';
+import { TelebirrReceiptModal } from './TelebirrReceiptModal';
+import { ComplaintsPanel } from './ComplaintsPanel';
 import { formatSlotLabel, TutorAvailabilityGrid } from './TutorAvailabilityGrid';
 
 interface AgreementsSectionProps {
@@ -54,6 +66,9 @@ interface AgreementsSectionProps {
   sessionLogs?: SessionLog[];
   reviews?: TutorReview[];
   savedStudyItems?: SavedStudyItem[];
+  agencySettings?: AgencySettings | null;
+  myReceipts?: PaymentReceipt[];
+  myComplaints?: AgencyComplaint[];
   isAdmin?: boolean;
   onSignIn: () => void;
   onRefresh?: () => void;
@@ -71,12 +86,22 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
   sessionLogs = [],
   reviews = [],
   savedStudyItems = [],
+  agencySettings = null,
+  myReceipts = [],
+  myComplaints = [],
   isAdmin = false,
   onSignIn,
   onRefresh,
   onOpenChat,
   onBack,
 }) => {
+  const [telebirrTarget, setTelebirrTarget] = useState<{
+    match: MatchAgreement;
+    payerRole: 'parent' | 'teacher';
+  } | null>(null);
+  const [decliningMatchId, setDecliningMatchId] = useState<string | null>(null);
+  const [declineNote, setDeclineNote] = useState('');
+  const [savingResponseId, setSavingResponseId] = useState<string | null>(null);
   const [printableMatch, setPrintableMatch] = useState<MatchAgreement | null>(null);
   const [receiptMatch, setReceiptMatch] = useState<MatchAgreement | null>(null);
   const [reportMatch, setReportMatch] = useState<MatchAgreement | null>(null);
@@ -315,6 +340,78 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                 <span>{downloadMsg.text}</span>
               </div>
             )}
+
+            {/* My Action Summary Strip */}
+            {(() => {
+              const activeCount = myMatches.filter((m) => m.status === 'approved' || m.status === 'completed').length;
+              const pendingHomeReceipts = myMatches
+                .filter((m) => {
+                  if (m.status !== 'approved' && m.status !== 'completed') return false;
+                  if (getEffectiveTutoringMethod(m) === 'online') return false;
+                  const role: 'parent' | 'teacher' | null =
+                    m.parentOwnerId === user.uid ? 'parent' : m.tutorOwnerId === user.uid ? 'teacher' : null;
+                  if (!role) return false;
+                  const rec = myReceipts.find((r) => r.matchId === m.id && r.payerRole === role);
+                  const feePaid = role === 'parent' ? m.parentOfflineFeePaid : m.tutorOfflineFeePaid;
+                  return !feePaid && rec?.status !== 'approved' && rec?.status !== 'pending_verification';
+                })
+                .map((m) => ({
+                  match: m,
+                  payerRole: (m.parentOwnerId === user.uid ? 'parent' : 'teacher') as 'parent' | 'teacher',
+                }));
+              const pendingReviewReceipts = myReceipts.filter((r) => r.status === 'pending_verification').length;
+              const openComplaintsCount = myComplaints.filter((c) =>
+                ['open', 'submitted', 'under_review', 'under_investigation', 'awaiting_response'].includes(c.status)
+              ).length;
+
+              return (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4">
+                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Active Assignments</div>
+                      <div className="font-mono-nums text-xl font-bold text-slate-900 dark:text-slate-100 mt-1">
+                        {activeCount}
+                      </div>
+                    </div>
+                    <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4">
+                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Receipts Needed</div>
+                      <div className={`font-mono-nums text-xl font-bold mt-1 ${pendingHomeReceipts.length > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100'}`}>
+                        {pendingHomeReceipts.length}
+                      </div>
+                    </div>
+                    <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4">
+                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Awaiting Verification</div>
+                      <div className="font-mono-nums text-xl font-bold text-[#1D4ED8] dark:text-blue-400 mt-1">
+                        {pendingReviewReceipts}
+                      </div>
+                    </div>
+                    <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4">
+                      <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Open Complaints</div>
+                      <div className="font-mono-nums text-xl font-bold text-slate-900 dark:text-slate-100 mt-1">
+                        {openComplaintsCount}
+                      </div>
+                    </div>
+                  </div>
+                  {pendingHomeReceipts.length > 0 && (
+                    <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-start gap-2.5 text-xs text-amber-950 dark:text-amber-100">
+                        <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <span>
+                          You have <strong>{pendingHomeReceipts.length}</strong> first-month home tutoring commission receipt{pendingHomeReceipts.length === 1 ? '' : 's'} ready to upload via Telebirr. Online tutoring is exempt (0 ETB).
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setTelebirrTarget(pendingHomeReceipts[0])}
+                        className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] shrink-0"
+                      >
+                        Upload Receipt Now
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* My Submitted Profiles Summary */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -599,6 +696,30 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                               <span>{match.parentDisplayName} ({match.studentName})</span>
                               <span aria-hidden="true" className="text-slate-400 dark:text-slate-500">↔</span>
                               <span>{match.tutorDisplayName}</span>
+                              <span className="font-mono-nums text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                                {getEffectiveAssignmentRef(match)}
+                              </span>
+                              {(() => {
+                                const method = getEffectiveTutoringMethod(match);
+                                return (
+                                  <span
+                                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                      method === 'online'
+                                        ? 'bg-sky-50 dark:bg-sky-950/45 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                                        : 'bg-indigo-50 dark:bg-indigo-950/45 text-indigo-800 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                                    }`}
+                                  >
+                                    {method === 'online' ? 'Online · Commission Exempt' : 'Home Tutoring'}
+                                  </span>
+                                );
+                              })()}
+                              {match.workflowStatus && WORKFLOW_STATUS_META[match.workflowStatus] && (
+                                <span
+                                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${WORKFLOW_STATUS_META[match.workflowStatus].badgeClass}`}
+                                >
+                                  {WORKFLOW_STATUS_META[match.workflowStatus].label}
+                                </span>
+                              )}
                               {match.isTrial && (
                                 <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/70">
                                   {t.trialBadge}
@@ -741,6 +862,242 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                             )}
                           </div>
                         </div>
+
+                        {/* Visual Assignment Progress Stepper */}
+                        {match.status !== 'rejected' && (() => {
+                          const method = getEffectiveTutoringMethod(match);
+                          const isApproved = match.status === 'approved' || match.status === 'completed';
+                          const pRec = myReceipts.find((r) => r.matchId === match.id && r.payerRole === 'parent');
+                          const tRec = myReceipts.find((r) => r.matchId === match.id && r.payerRole === 'teacher');
+                          const isMyRoleParent = match.parentOwnerId === user.uid;
+                          const myRec = isMyRoleParent ? pRec : tRec;
+                          const myPaid = isMyRoleParent ? match.parentOfflineFeePaid : match.tutorOfflineFeePaid;
+                          const feeStepDone = method === 'online' || myPaid || myRec?.status === 'approved';
+                          const feeStepPending = method === 'home' && !feeStepDone && myRec?.status === 'pending_verification';
+                          const steps = [
+                            { label: 'Submitted', state: 'done' as const },
+                            { label: 'ID/CV Check', state: match.parentHasId && match.tutorHasId && match.tutorHasCv ? ('done' as const) : ('active' as const) },
+                            { label: 'Assigned', state: isApproved ? ('done' as const) : ('active' as const) },
+                            {
+                              label: method === 'online' ? 'Exempt (0 ETB)' : 'Month-1 Fee',
+                              state: feeStepDone ? ('done' as const) : feeStepPending ? ('pending' as const) : isApproved ? ('active' as const) : ('todo' as const),
+                            },
+                            { label: 'Active', state: match.status === 'completed' || (isApproved && feeStepDone) ? ('done' as const) : ('todo' as const) },
+                          ];
+                          return (
+                            <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                              <div className="grid grid-cols-5 gap-1.5">
+                                {steps.map((step, idx) => (
+                                  <div key={step.label} className="space-y-1">
+                                    <div
+                                      className={`h-1.5 rounded-full ${
+                                        step.state === 'done'
+                                          ? 'bg-emerald-500'
+                                          : step.state === 'pending'
+                                            ? 'bg-amber-400'
+                                            : step.state === 'active'
+                                              ? 'bg-[#1D4ED8]'
+                                              : 'bg-slate-200 dark:bg-slate-800'
+                                      }`}
+                                    />
+                                    <div className="text-[10px] font-medium text-slate-600 dark:text-slate-400 truncate">
+                                      {idx + 1}. {step.label}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                        {/* One-Time Home Tutoring Commission (Telebirr Receipt Upload) & Online Exemption */}
+                        {match.status !== 'rejected' && (match.parentOwnerId === user.uid || match.tutorOwnerId === user.uid) && (() => {
+                          const method = getEffectiveTutoringMethod(match);
+                          const payerRole: 'parent' | 'teacher' =
+                            match.parentOwnerId === user.uid ? 'parent' : 'teacher';
+                          const myReceipt = myReceipts.find(
+                            (r) => r.matchId === match.id && r.payerRole === payerRole
+                          );
+                          const feePaid =
+                            payerRole === 'parent' ? match.parentOfflineFeePaid : match.tutorOfflineFeePaid;
+
+                          if (method === 'online') {
+                            return (
+                              <div className="px-3.5 py-2.5 rounded-xl bg-sky-50/70 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-800/60 text-xs text-sky-900 dark:text-sky-200">
+                                <strong>Online Tutoring:</strong> Exempt from the one-time home-to-home agency commission (0 ETB due).
+                              </div>
+                            );
+                          }
+
+                          if (match.status !== 'approved' && match.status !== 'completed') {
+                            return null;
+                          }
+
+                          const statusMeta = myReceipt ? RECEIPT_STATUS_META[myReceipt.status] : null;
+                          return (
+                            <div className="px-3.5 py-3 rounded-xl bg-blue-50/60 dark:bg-blue-950/25 border border-blue-200/80 dark:border-blue-900/60 flex flex-wrap items-center justify-between gap-3">
+                              <div className="space-y-0.5 text-xs">
+                                <div className="font-semibold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-2">
+                                  <span>
+                                    First-Month Home Tutoring Commission ({payerRole === 'parent' ? 'Parent' : 'Teacher'})
+                                  </span>
+                                  {statusMeta ? (
+                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${statusMeta.badgeClass}`}>
+                                      {statusMeta.label}
+                                    </span>
+                                  ) : feePaid ? (
+                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-emerald-50 dark:bg-emerald-950/45 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800">
+                                      Approved · Paid
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-amber-50 dark:bg-amber-950/45 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800">
+                                      Payment Required
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                                  One-time Month 1 payment only via Telebirr. No recurring monthly commission.
+                                  {myReceipt?.rejectionReason && (
+                                    <span className="block text-rose-700 dark:text-rose-300 font-medium mt-0.5">
+                                      Admin note: {myReceipt.rejectionReason}
+                                    </span>
+                                  )}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setTelebirrTarget({ match, payerRole })}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors shrink-0"
+                              >
+                                <Wallet className="w-3.5 h-3.5" />
+                                <span>
+                                  {myReceipt?.status === 'approved' || feePaid
+                                    ? 'View Receipt'
+                                    : myReceipt?.status === 'resubmission_required' || myReceipt?.status === 'rejected'
+                                      ? 'Re-upload Receipt'
+                                      : myReceipt
+                                        ? 'View Submission'
+                                        : 'Upload Payment Receipt'}
+                                </span>
+                              </button>
+                            </div>
+                          );
+                        })()}
+
+                        {/* Tutor Response Panel (Accept or Request Decline via Admin) */}
+                        {match.tutorOwnerId === user.uid && match.status !== 'rejected' && match.status !== 'completed' && (
+                          <div className="px-3.5 py-2.5 rounded-xl bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="text-slate-600 dark:text-slate-400">
+                              Teacher Assignment Response:{' '}
+                              <strong className="text-slate-900 dark:text-slate-100 uppercase">
+                                {match.teacherResponse || 'pending'}
+                              </strong>
+                            </span>
+                            {match.teacherResponse !== 'accepted' && decliningMatchId !== match.id && (
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={savingResponseId === match.id}
+                                  onClick={async () => {
+                                    setSavingResponseId(match.id);
+                                    setDownloadMsg(null);
+                                    try {
+                                      await updateDoc(doc(db, 'matchAgreements', match.id), {
+                                        teacherResponse: 'accepted',
+                                        teacherResponseNote: 'Accepted via portal',
+                                        updatedAt: serverTimestamp(),
+                                      });
+                                      await createNotification(db, {
+                                        recipientUid: match.parentOwnerId,
+                                        category: 'assignment',
+                                        title: 'Tutor Confirmed Assignment',
+                                        message: `${match.tutorDisplayName} confirmed assignment ${getEffectiveAssignmentRef(match)}.`,
+                                        relatedId: match.id,
+                                        createdByUid: user.uid,
+                                      });
+                                      setDownloadMsg({
+                                        type: 'info',
+                                        text: `Confirmed assignment ${getEffectiveAssignmentRef(match)}.`,
+                                      });
+                                      onRefresh?.();
+                                    } catch (err) {
+                                      setDownloadMsg({
+                                        type: 'error',
+                                        text: err instanceof Error ? err.message : 'Could not confirm assignment.',
+                                      });
+                                    } finally {
+                                      setSavingResponseId(null);
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-50"
+                                >
+                                  Accept Assignment
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDecliningMatchId(match.id);
+                                    setDeclineNote('');
+                                  }}
+                                  className="px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg hover:bg-rose-100"
+                                >
+                                  Request Decline
+                                </button>
+                              </div>
+                            )}
+                            {decliningMatchId === match.id && (
+                              <div className="w-full flex flex-wrap items-center gap-2 pt-1">
+                                <input
+                                  type="text"
+                                  maxLength={240}
+                                  value={declineNote}
+                                  onChange={(e) => setDeclineNote(e.target.value)}
+                                  placeholder="Reason for admin review..."
+                                  className="flex-1 min-w-[200px] px-3 py-1.5 text-xs bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={savingResponseId === match.id || !declineNote.trim()}
+                                  onClick={async () => {
+                                    setSavingResponseId(match.id);
+                                    setDownloadMsg(null);
+                                    try {
+                                      await updateDoc(doc(db, 'matchAgreements', match.id), {
+                                        teacherResponse: 'declined_requested',
+                                        teacherResponseNote: declineNote.trim().slice(0, 240),
+                                        updatedAt: serverTimestamp(),
+                                      });
+                                      setDecliningMatchId(null);
+                                      setDeclineNote('');
+                                      setDownloadMsg({
+                                        type: 'info',
+                                        text: 'Your decline request was submitted to the administrator for review.',
+                                      });
+                                      onRefresh?.();
+                                    } catch (err) {
+                                      setDownloadMsg({
+                                        type: 'error',
+                                        text: err instanceof Error ? err.message : 'Could not send decline request to admin.',
+                                      });
+                                    } finally {
+                                      setSavingResponseId(null);
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 text-xs font-semibold text-white bg-rose-600 rounded-lg disabled:opacity-50"
+                                >
+                                  Send to Admin
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDecliningMatchId(null)}
+                                  className="px-2.5 py-1.5 text-xs text-slate-600 dark:text-slate-400"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
 
                         {match.parentOwnerId === user.uid &&
                           match.status !== 'rejected' && (
@@ -955,6 +1312,20 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Complaints & Tutor Replacement Requests */}
+            <div className="pt-4">
+              <ComplaintsPanel
+                user={user}
+                mode="user"
+                complaints={myComplaints}
+                myMatches={myMatches}
+                defaultReporterRole={
+                  myTutorProfiles.length > 0 && myParentRequests.length === 0 ? 'tutor' : 'parent'
+                }
+                onRefresh={() => onRefresh?.()}
+              />
+            </div>
           </div>
         )}
       </div>
@@ -1085,6 +1456,25 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                     : 'parent',
               });
             }
+          }}
+        />
+      )}
+      {telebirrTarget && user && (
+        <TelebirrReceiptModal
+          user={user}
+          match={telebirrTarget.match}
+          payerRole={telebirrTarget.payerRole}
+          existingReceipt={
+            myReceipts.find(
+              (r) =>
+                r.matchId === telebirrTarget.match.id &&
+                r.payerRole === telebirrTarget.payerRole
+            ) || null
+          }
+          settings={agencySettings}
+          onClose={() => setTelebirrTarget(null)}
+          onSuccess={() => {
+            onRefresh?.();
           }}
         />
       )}

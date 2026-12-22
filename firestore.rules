@@ -24,7 +24,13 @@ service cloud.firestore {
     }
 
     function isSuperAdmin() {
-      return isSignedIn() && request.auth.token.email == 'nbrete2013@gmail.com';
+      return isSignedIn() && (
+        request.auth.token.email == 'nbrete2013@gmail.com' ||
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin'
+        )
+      );
     }
 
     function isAdmin() {
@@ -34,12 +40,44 @@ service cloud.firestore {
       );
     }
 
+    function hasAdminRoleIn(roles) {
+      return isSignedIn() && (
+        request.auth.token.email == 'nbrete2013@gmail.com' ||
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          (
+            !('role' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) ||
+            get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role in roles
+          )
+        )
+      );
+    }
+
+    function isFinanceAdmin() {
+      return hasAdminRoleIn(['super_admin', 'finance_admin', 'admin']);
+    }
+
+    function isOperationsAdmin() {
+      return hasAdminRoleIn(['super_admin', 'operations_admin', 'admin']);
+    }
+
+    function isMonitoringAdmin() {
+      return hasAdminRoleIn(['super_admin', 'monitoring_admin', 'parent_support_admin', 'operations_admin', 'admin']);
+    }
+
+    function isTeacherAdmin() {
+      return hasAdminRoleIn(['super_admin', 'teacher_admin', 'operations_admin', 'admin']);
+    }
+
     function isValidAdminRecord(data) {
       return data.keys().hasAll(['email', 'createdAt'])
         && data.keys().hasOnly(['email', 'displayName', 'role', 'addedByEmail', 'createdAt'])
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
         && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 100))
-        && (!('role' in data) || data.role in ['super_admin', 'admin'])
+        && (!('role' in data) || data.role in [
+          'super_admin', 'operations_admin', 'teacher_admin',
+          'parent_support_admin', 'finance_admin', 'monitoring_admin', 'admin'
+        ])
         && (!('addedByEmail' in data) || (data.addedByEmail is string && data.addedByEmail.size() <= 120))
         && data.createdAt is timestamp;
     }
@@ -76,7 +114,8 @@ service cloud.firestore {
         'ownerId', 'parentFirstName', 'studentName', 'isBabyOrToddler',
         'gradeLevel', 'subjects', 'village', 'city', 'budgetMin', 'budgetMax',
         'scheduleNote', 'notes', 'preferredLanguage', 'hasNationalId',
-        'nationalIdVerified', 'status', 'createdAt', 'updatedAt'
+        'nationalIdVerified', 'status', 'tutoringMethod', 'subCity', 'expectedDuration',
+        'createdAt', 'updatedAt'
       ])
       && isValidId(data.ownerId)
       && data.parentFirstName is string && data.parentFirstName.size() >= 1 && data.parentFirstName.size() <= 80
@@ -94,6 +133,9 @@ service cloud.firestore {
       && data.hasNationalId is bool
       && data.nationalIdVerified is bool
       && data.status in ['pending_review', 'open', 'matched', 'closed']
+      && (!('tutoringMethod' in data) || data.tutoringMethod in ['home', 'online'])
+      && (!('subCity' in data) || (data.subCity is string && data.subCity.size() <= 80))
+      && (!('expectedDuration' in data) || (data.expectedDuration is string && data.expectedDuration.size() <= 80))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -231,6 +273,10 @@ service cloud.firestore {
         'paymentMethod', 'paymentReference', 'paymentAmountEtb', 'paymentNote',
         'paymentStatus', 'promoCode', 'discountEtb',
         'classMeetingUrl', 'classDays', 'classTime', 'classScheduleNote',
+        'assignmentRef', 'tutoringMethod', 'workflowStatus',
+        'parentCommissionEtb', 'teacherCommissionEtb', 'commissionRefHours',
+        'commissionPercentParent', 'commissionPercentTeacher', 'commissionExemptReason',
+        'teacherResponse', 'teacherResponseNote', 'replacedFromTutorId', 'historyNote',
         'createdAt', 'updatedAt'
       ])
       && isValidId(data.parentRequestId)
@@ -275,6 +321,24 @@ service cloud.firestore {
       && (!('classDays' in data) || isOptionalBoundedStringList(data.classDays, 7))
       && (!('classTime' in data) || (data.classTime is string && data.classTime.size() <= 40))
       && (!('classScheduleNote' in data) || (data.classScheduleNote is string && data.classScheduleNote.size() <= 240))
+      && (!('assignmentRef' in data) || (data.assignmentRef is string && data.assignmentRef.size() <= 32))
+      && (!('tutoringMethod' in data) || data.tutoringMethod in ['home', 'online'])
+      && (!('workflowStatus' in data) || data.workflowStatus in [
+        'request_submitted', 'under_review', 'teacher_matching', 'teacher_selected',
+        'tutor_assigned', 'payment_pending', 'payment_verification',
+        'awaiting_final_confirmation', 'active', 'on_hold',
+        'teacher_replacement_requested', 'completed', 'cancelled'
+      ])
+      && (!('parentCommissionEtb' in data) || (data.parentCommissionEtb is number && data.parentCommissionEtb >= 0 && data.parentCommissionEtb <= 100000))
+      && (!('teacherCommissionEtb' in data) || (data.teacherCommissionEtb is number && data.teacherCommissionEtb >= 0 && data.teacherCommissionEtb <= 100000))
+      && (!('commissionRefHours' in data) || (data.commissionRefHours is number && data.commissionRefHours >= 1 && data.commissionRefHours <= 200))
+      && (!('commissionPercentParent' in data) || (data.commissionPercentParent is number && data.commissionPercentParent >= 0 && data.commissionPercentParent <= 50))
+      && (!('commissionPercentTeacher' in data) || (data.commissionPercentTeacher is number && data.commissionPercentTeacher >= 0 && data.commissionPercentTeacher <= 50))
+      && (!('commissionExemptReason' in data) || (data.commissionExemptReason is string && data.commissionExemptReason.size() <= 200))
+      && (!('teacherResponse' in data) || data.teacherResponse in ['pending', 'accepted', 'declined_requested'])
+      && (!('teacherResponseNote' in data) || (data.teacherResponseNote is string && data.teacherResponseNote.size() <= 240))
+      && (!('replacedFromTutorId' in data) || (data.replacedFromTutorId is string && data.replacedFromTutorId.size() <= 128))
+      && (!('historyNote' in data) || (data.historyNote is string && data.historyNote.size() <= 400))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -645,7 +709,8 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'studentName', 'isBabyOrToddler', 'gradeLevel', 'subjects',
               'village', 'city', 'budgetMin', 'budgetMax', 'scheduleNote',
-              'notes', 'preferredLanguage', 'updatedAt'
+              'notes', 'preferredLanguage', 'tutoringMethod', 'subCity', 'expectedDuration',
+              'updatedAt'
             ])
           )
         );
@@ -849,7 +914,8 @@ service cloud.firestore {
             && existing().tutorOwnerId == request.auth.uid
             && incoming().status == existing().status
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'classMeetingUrl', 'classDays', 'classTime', 'classScheduleNote', 'updatedAt'
+              'classMeetingUrl', 'classDays', 'classTime', 'classScheduleNote',
+              'teacherResponse', 'teacherResponseNote', 'updatedAt'
             ])
           )
         );
@@ -1322,6 +1388,726 @@ service cloud.firestore {
         ]);
 
       allow delete: if isValidId(userId) && (isAdmin() || (isSignedIn() && userId == request.auth.uid));
+    }
+
+    // Validation Blueprint: AgencySettings (Super Admin singleton)
+    function isValidAgencySettings(data) {
+      return data.keys().hasAll([
+        'telebirrAccountName', 'telebirrPhone', 'paymentInstructions',
+        'referenceInstructions', 'commissionEnabled', 'parentCommissionPercent',
+        'teacherCommissionPercent', 'referenceHours', 'homeOnly', 'firstMonthOnly',
+        'updatedByUid', 'updatedByEmail', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'telebirrAccountName', 'telebirrPhone', 'paymentInstructions',
+        'referenceInstructions', 'commissionEnabled', 'parentCommissionPercent',
+        'teacherCommissionPercent', 'referenceHours', 'homeOnly', 'firstMonthOnly',
+        'updatedByUid', 'updatedByEmail', 'updatedAt'
+      ])
+      && data.telebirrAccountName is string && data.telebirrAccountName.size() <= 120
+      && data.telebirrPhone is string && data.telebirrPhone.size() <= 30
+      && data.paymentInstructions is string && data.paymentInstructions.size() <= 800
+      && data.referenceInstructions is string && data.referenceInstructions.size() <= 400
+      && data.commissionEnabled is bool
+      && data.parentCommissionPercent is number && data.parentCommissionPercent >= 0 && data.parentCommissionPercent <= 50
+      && data.teacherCommissionPercent is number && data.teacherCommissionPercent >= 0 && data.teacherCommissionPercent <= 50
+      && data.referenceHours is int && data.referenceHours >= 1 && data.referenceHours <= 200
+      && data.homeOnly is bool
+      && data.firstMonthOnly is bool
+      && isValidId(data.updatedByUid)
+      && data.updatedByEmail is string && data.updatedByEmail.size() <= 120
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: PaymentReceipt
+    function isValidPaymentReceipt(data) {
+      return data.keys().hasAll([
+        'matchId', 'assignmentRef', 'payerUid', 'payerRole', 'payerName',
+        'counterpartyName', 'expectedAmountEtb', 'amountPaidEtb', 'agreedHourlyRate',
+        'referenceHours', 'commissionPercent', 'transactionRef', 'transactionRefKey',
+        'transactionDate', 'paymentDescription', 'receiptFileName', 'receiptMimeType',
+        'receiptDataUrl', 'status', 'adminNote', 'rejectionReason',
+        'verifiedByUid', 'verifiedByEmail', 'verifiedAtIso', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'matchId', 'assignmentRef', 'payerUid', 'payerRole', 'payerName',
+        'counterpartyName', 'expectedAmountEtb', 'amountPaidEtb', 'agreedHourlyRate',
+        'referenceHours', 'commissionPercent', 'transactionRef', 'transactionRefKey',
+        'transactionDate', 'paymentDescription', 'receiptFileName', 'receiptMimeType',
+        'receiptDataUrl', 'status', 'adminNote', 'rejectionReason',
+        'verifiedByUid', 'verifiedByEmail', 'verifiedAtIso', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.matchId)
+      && data.assignmentRef is string && data.assignmentRef.size() >= 3 && data.assignmentRef.size() <= 32
+      && isValidId(data.payerUid)
+      && data.payerRole in ['parent', 'teacher']
+      && data.payerName is string && data.payerName.size() >= 1 && data.payerName.size() <= 100
+      && data.counterpartyName is string && data.counterpartyName.size() <= 100
+      && data.expectedAmountEtb is number && data.expectedAmountEtb >= 0 && data.expectedAmountEtb <= 100000
+      && data.amountPaidEtb is number && data.amountPaidEtb > 0 && data.amountPaidEtb <= 100000
+      && data.agreedHourlyRate is number && data.agreedHourlyRate >= 50 && data.agreedHourlyRate <= 20000
+      && data.referenceHours is int && data.referenceHours >= 1 && data.referenceHours <= 200
+      && data.commissionPercent is number && data.commissionPercent >= 0 && data.commissionPercent <= 50
+      && data.transactionRef is string && data.transactionRef.size() >= 3 && data.transactionRef.size() <= 80
+      && data.transactionRefKey is string && data.transactionRefKey.size() >= 3 && data.transactionRefKey.size() <= 64 && data.transactionRefKey.matches('^[A-Z0-9]+$')
+      && data.transactionDate is string && data.transactionDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+      && data.paymentDescription is string && data.paymentDescription.size() <= 300
+      && data.receiptFileName is string && data.receiptFileName.size() >= 1 && data.receiptFileName.size() <= 160
+      && data.receiptMimeType is string && data.receiptMimeType in ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+      && data.receiptDataUrl is string && data.receiptDataUrl.size() >= 10 && data.receiptDataUrl.size() <= 260000
+      && data.receiptDataUrl.matches('^data:(image/(jpeg|png|webp)|application/pdf);base64,[A-Za-z0-9+/=]+$')
+      && data.status in [
+        'payment_required', 'receipt_uploaded', 'pending_verification',
+        'approved', 'rejected', 'resubmission_required'
+      ]
+      && data.adminNote is string && data.adminNote.size() <= 400
+      && data.rejectionReason is string && data.rejectionReason.size() <= 400
+      && data.verifiedByUid is string && data.verifiedByUid.size() <= 128
+      && data.verifiedByEmail is string && data.verifiedByEmail.size() <= 120
+      && data.verifiedAtIso is string && data.verifiedAtIso.size() <= 40
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: UsedTransactionRef
+    function isValidUsedTransactionRef(data) {
+      return data.keys().hasAll(['payerUid', 'receiptId', 'createdAt'])
+        && data.keys().hasOnly(['payerUid', 'receiptId', 'createdAt'])
+        && isValidId(data.payerUid)
+        && isValidId(data.receiptId)
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: AgencyNotification
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+        'recipientUid', 'title', 'message', 'category',
+        'relatedId', 'read', 'createdByUid', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'recipientUid', 'title', 'message', 'category',
+        'relatedId', 'read', 'createdByUid', 'createdAt'
+      ])
+      && isValidId(data.recipientUid)
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+      && data.message is string && data.message.size() >= 1 && data.message.size() <= 600
+      && data.category in [
+        'registration', 'application', 'assignment', 'payment_required',
+        'receipt', 'schedule', 'replacement', 'complaint', 'system'
+      ]
+      && data.relatedId is string && data.relatedId.size() <= 128
+      && data.read is bool
+      && isValidId(data.createdByUid)
+      && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: AgencyComplaint
+    function isValidComplaint(data) {
+      return data.keys().hasAll([
+        'ownerId', 'reporterName', 'reporterRole', 'matchId', 'assignmentRef',
+        'category', 'subject', 'details', 'status', 'adminResponse',
+        'handledByUid', 'handledByEmail', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'reporterName', 'reporterRole', 'matchId', 'assignmentRef',
+        'category', 'subject', 'details', 'status', 'adminResponse',
+        'handledByUid', 'handledByEmail', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 100
+      && data.reporterRole in ['parent', 'tutor']
+      && data.matchId is string && data.matchId.size() <= 128
+      && data.assignmentRef is string && data.assignmentRef.size() <= 32
+      && data.category in [
+        'tutor_replacement', 'attendance', 'teaching_quality', 'parent_issue',
+        'assignment_change', 'payment', 'behavior_safety', 'schedule', 'other'
+      ]
+      && data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 160
+      && data.details is string && data.details.size() >= 10 && data.details.size() <= 1500
+      && data.status in [
+        'open', 'submitted', 'under_review', 'under_investigation',
+        'awaiting_response', 'resolved', 'rejected', 'closed'
+      ]
+      && data.adminResponse is string && data.adminResponse.size() <= 800
+      && data.handledByUid is string && data.handledByUid.size() <= 128
+      && data.handledByEmail is string && data.handledByEmail.size() <= 120
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AuditLogEntry (immutable append-only)
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+        'actorUid', 'actorEmail', 'actorRole', 'action',
+        'targetType', 'targetId', 'summary', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'actorUid', 'actorEmail', 'actorRole', 'action',
+        'targetType', 'targetId', 'summary', 'previousValue', 'newValue', 'createdAt'
+      ])
+      && isValidId(data.actorUid)
+      && data.actorEmail is string && data.actorEmail.size() >= 1 && data.actorEmail.size() <= 120
+      && data.actorRole is string && data.actorRole.size() >= 1 && data.actorRole.size() <= 40
+      && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+      && data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 60
+      && data.targetId is string && data.targetId.size() <= 128
+      && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500
+      && (!('previousValue' in data) || (data.previousValue is string && data.previousValue.size() <= 400))
+      && (!('newValue' in data) || (data.newValue is string && data.newValue.size() <= 400))
+      && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: TeacherEvaluation (admin-only)
+    function isValidTeacherEvaluation(data) {
+      return data.keys().hasAll([
+        'tutorId', 'cvQualityScore', 'adminComment', 'recommended',
+        'evaluatedByUid', 'evaluatedByEmail', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'tutorId', 'cvQualityScore', 'adminComment', 'recommended',
+        'evaluatedByUid', 'evaluatedByEmail', 'updatedAt'
+      ])
+      && isValidId(data.tutorId)
+      && data.cvQualityScore is number && data.cvQualityScore >= 0 && data.cvQualityScore <= 100
+      && data.adminComment is string && data.adminComment.size() <= 600
+      && data.recommended is bool
+      && isValidId(data.evaluatedByUid)
+      && data.evaluatedByEmail is string && data.evaluatedByEmail.size() >= 1 && data.evaluatedByEmail.size() <= 120
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ComplaintNote (private admin-only investigation note)
+    function isValidComplaintNote(data) {
+      return data.keys().hasAll([
+        'complaintId', 'authorUid', 'authorEmail', 'authorRole', 'note', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'complaintId', 'authorUid', 'authorEmail', 'authorRole', 'note', 'createdAt'
+      ])
+      && isValidId(data.complaintId)
+      && isValidId(data.authorUid)
+      && data.authorEmail is string && data.authorEmail.size() >= 1 && data.authorEmail.size() <= 120
+      && data.authorRole is string && data.authorRole.size() >= 1 && data.authorRole.size() <= 40
+      && data.note is string && data.note.size() >= 1 && data.note.size() <= 1000
+      && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: LearningSettings (singleton config, no secrets)
+    function isValidLearningSettings(data) {
+      return data.keys().hasAll([
+        'enabledProviders', 'defaultProvider', 'geminiModel', 'openAiModel',
+        'dailyAiLimitPerStudent', 'managedGrades', 'managedSubjects',
+        'updatedByUid', 'updatedByEmail', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'enabledProviders', 'defaultProvider', 'geminiModel', 'openAiModel',
+        'dailyAiLimitPerStudent', 'managedGrades', 'managedSubjects',
+        'retentionDays', 'freeDailyAssessments', 'premiumDailyAssessments',
+        'premiumPriceEtb', 'tutorRecommendBelowScore',
+        'updatedByUid', 'updatedByEmail', 'updatedAt'
+      ])
+      && data.enabledProviders is list && data.enabledProviders.size() >= 1 && data.enabledProviders.size() <= 2
+      && data.enabledProviders.hasOnly(['gemini', 'openai'])
+      && data.defaultProvider in ['gemini', 'openai']
+      && data.geminiModel is string && data.geminiModel.size() >= 1 && data.geminiModel.size() <= 64
+      && data.openAiModel is string && data.openAiModel.size() >= 1 && data.openAiModel.size() <= 64
+      && data.dailyAiLimitPerStudent is number && data.dailyAiLimitPerStudent >= 1 && data.dailyAiLimitPerStudent <= 200
+      && data.managedGrades is list && data.managedGrades.size() >= 1 && data.managedGrades.size() <= 20
+      && data.managedGrades[0] is string && data.managedGrades[0].size() >= 1 && data.managedGrades[0].size() <= 24
+      && data.managedSubjects is list && data.managedSubjects.size() >= 1 && data.managedSubjects.size() <= 40
+      && data.managedSubjects[0] is string && data.managedSubjects[0].size() >= 1 && data.managedSubjects[0].size() <= 60
+      && (!('retentionDays' in data) || (data.retentionDays is number && data.retentionDays >= 7 && data.retentionDays <= 365))
+      && (!('freeDailyAssessments' in data) || (data.freeDailyAssessments is number && data.freeDailyAssessments >= 1 && data.freeDailyAssessments <= 50))
+      && (!('premiumDailyAssessments' in data) || (data.premiumDailyAssessments is number && data.premiumDailyAssessments >= 1 && data.premiumDailyAssessments <= 200))
+      && (!('premiumPriceEtb' in data) || (data.premiumPriceEtb is number && data.premiumPriceEtb >= 0 && data.premiumPriceEtb <= 50000))
+      && (!('tutorRecommendBelowScore' in data) || (data.tutorRecommendBelowScore is number && data.tutorRecommendBelowScore >= 0 && data.tutorRecommendBelowScore <= 100))
+      && isValidId(data.updatedByUid)
+      && data.updatedByEmail is string && data.updatedByEmail.size() >= 1 && data.updatedByEmail.size() <= 120
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: VideoLesson (educational YouTube links)
+    function isValidVideoLesson(data) {
+      return data.keys().hasAll([
+        'ownerId', 'title', 'description', 'gradeLevel', 'subject', 'topic',
+        'language', 'youtubeUrl', 'youtubeId', 'approved', 'orderIndex',
+        'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'title', 'description', 'gradeLevel', 'subject', 'topic',
+        'language', 'youtubeUrl', 'youtubeId', 'durationLabel', 'channelName',
+        'thumbnailUrl', 'approved', 'orderIndex', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+      && data.description is string && data.description.size() <= 600
+      && data.gradeLevel is string && data.gradeLevel.size() >= 2 && data.gradeLevel.size() <= 24
+      && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 60
+      && data.topic is string && data.topic.size() >= 2 && data.topic.size() <= 100
+      && isValidLanguage(data.language)
+      && data.youtubeUrl is string && data.youtubeUrl.size() >= 10 && data.youtubeUrl.size() <= 300
+      && data.youtubeUrl.matches('^https://.*')
+      && data.youtubeId is string && data.youtubeId.matches('^[a-zA-Z0-9_\\-]{6,20}$')
+      && (!('durationLabel' in data) || (data.durationLabel is string && data.durationLabel.size() <= 30))
+      && (!('channelName' in data) || (data.channelName is string && data.channelName.size() <= 120))
+      && (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 300))
+      && data.approved is bool
+      && data.orderIndex is number && data.orderIndex >= 0 && data.orderIndex <= 10000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: StudentVideoProgress
+    function isValidStudentVideoProgress(data) {
+      return data.keys().hasAll([
+        'ownerId', 'completedVideoIds', 'lastVideoId', 'lastVideoTitle', 'totalCompleted', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'completedVideoIds', 'lastVideoId', 'lastVideoTitle', 'totalCompleted', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.completedVideoIds is list && data.completedVideoIds.size() <= 200
+      && (data.completedVideoIds.size() == 0 || (data.completedVideoIds[0] is string && data.completedVideoIds[0].size() <= 128))
+      && data.lastVideoId is string && data.lastVideoId.size() <= 128
+      && data.lastVideoTitle is string && data.lastVideoTitle.size() <= 160
+      && data.totalCompleted is number && data.totalCompleted >= 0 && data.totalCompleted <= 200
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AiUsageLog (append-only telemetry for admin dashboard)
+    function isValidAiUsageLog(data) {
+      return data.keys().hasAll([
+        'userId', 'userEmail', 'provider', 'model', 'mode',
+        'gradeLevel', 'subject', 'language', 'durationMs', 'dateKey', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'userEmail', 'provider', 'model', 'mode',
+        'gradeLevel', 'subject', 'language', 'durationMs', 'dateKey', 'createdAt'
+      ])
+      && isValidId(data.userId)
+      && data.userEmail is string && data.userEmail.size() <= 120
+      && data.provider in ['gemini', 'openai']
+      && data.model is string && data.model.size() >= 1 && data.model.size() <= 64
+      && data.mode in ['question', 'explain', 'practice', 'feedback']
+      && data.gradeLevel is string && data.gradeLevel.size() >= 2 && data.gradeLevel.size() <= 24
+      && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 60
+      && isValidLanguage(data.language)
+      && data.durationMs is number && data.durationMs >= 0 && data.durationMs <= 120000
+      && data.dateKey is string && data.dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+      && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: ExternalPlatform (broker resource links only)
+    function isValidExternalPlatform(data) {
+      return data.keys().hasAll([
+        'ownerId', 'name', 'url', 'description', 'category', 'subjects', 'grades',
+        'tier', 'approved', 'recommended', 'disabled', 'orderIndex', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'name', 'url', 'lessonUrl', 'description', 'category', 'subjects', 'grades',
+        'tier', 'logoKey', 'approved', 'recommended', 'disabled', 'orderIndex', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+      && data.url is string && data.url.size() >= 10 && data.url.size() <= 300 && data.url.matches('^https://.*')
+      && (!('lessonUrl' in data) || (data.lessonUrl is string && data.lessonUrl.size() <= 300 && (data.lessonUrl == '' || data.lessonUrl.matches('^https://.*'))))
+      && data.description is string && data.description.size() >= 4 && data.description.size() <= 400
+      && data.category in ['ai', 'video', 'learning']
+      && isOptionalBoundedStringList(data.subjects, 20)
+      && isOptionalBoundedStringList(data.grades, 20)
+      && data.tier in ['free', 'premium']
+      && (!('logoKey' in data) || (data.logoKey is string && data.logoKey.size() <= 32))
+      && data.approved is bool
+      && data.recommended is bool
+      && data.disabled is bool
+      && data.orderIndex is number && data.orderIndex >= 0 && data.orderIndex <= 10000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: BrokerSession (storage-minimal external learning session & assessment result)
+    function isValidBrokerSession(data) {
+      return data.keys().hasAll([
+        'ownerId', 'userEmail', 'platformId', 'platformName', 'gradeLevel', 'subject',
+        'topic', 'language', 'startedAtIso', 'returnedAtIso', 'estimatedMinutes',
+        'assessmentScore', 'correctCount', 'totalQuestions', 'performanceBand',
+        'understandingSummary', 'weakAreas', 'status', 'dateKey', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'userEmail', 'platformId', 'platformName', 'gradeLevel', 'subject',
+        'topic', 'language', 'startedAtIso', 'returnedAtIso', 'estimatedMinutes',
+        'assessmentScore', 'correctCount', 'totalQuestions', 'performanceBand',
+        'understandingSummary', 'weakAreas', 'status', 'dateKey', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.userEmail is string && data.userEmail.size() <= 120
+      && data.platformId is string && data.platformId.size() >= 1 && data.platformId.size() <= 128
+      && data.platformName is string && data.platformName.size() >= 1 && data.platformName.size() <= 80
+      && data.gradeLevel is string && data.gradeLevel.size() >= 2 && data.gradeLevel.size() <= 24
+      && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 60
+      && data.topic is string && data.topic.size() >= 2 && data.topic.size() <= 120
+      && isValidLanguage(data.language)
+      && data.startedAtIso is string && data.startedAtIso.size() <= 40
+      && data.returnedAtIso is string && data.returnedAtIso.size() <= 40
+      && data.estimatedMinutes is number && data.estimatedMinutes >= 0 && data.estimatedMinutes <= 600
+      && data.assessmentScore is number && data.assessmentScore >= 0 && data.assessmentScore <= 100
+      && data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 20
+      && data.totalQuestions is number && data.totalQuestions >= 0 && data.totalQuestions <= 20
+      && data.performanceBand in ['none', 'Excellent', 'Very Good', 'Good', 'Needs More Practice']
+      && data.understandingSummary is string && data.understandingSummary.size() <= 300
+      && isOptionalBoundedStringList(data.weakAreas, 8)
+      && data.status in ['in_progress', 'returned', 'completed']
+      && data.dateKey is string && data.dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$')
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ReusableQuestion (admin-approved MCQ bank)
+    function isValidReusableQuestion(data) {
+      return data.keys().hasAll([
+        'ownerId', 'gradeLevel', 'subject', 'topic', 'language', 'question',
+        'options', 'correctIndex', 'explanation', 'skillTag', 'approved',
+        'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'ownerId', 'gradeLevel', 'subject', 'topic', 'language', 'question',
+        'options', 'correctIndex', 'explanation', 'skillTag', 'approved',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.ownerId)
+      && data.gradeLevel is string && data.gradeLevel.size() >= 2 && data.gradeLevel.size() <= 24
+      && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 60
+      && data.topic is string && data.topic.size() >= 2 && data.topic.size() <= 120
+      && isValidLanguage(data.language)
+      && data.question is string && data.question.size() >= 5 && data.question.size() <= 400
+      && data.options is list && data.options.size() == 4
+      && data.options[0] is string && data.options[0].size() >= 1 && data.options[0].size() <= 200
+      && data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 3
+      && data.explanation is string && data.explanation.size() <= 400
+      && data.skillTag is string && data.skillTag.size() <= 60
+      && data.approved is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Agency Settings (Super Admin writes; signed-in users read Telebirr instructions)
+    match /agencySettings/{settingsId} {
+      allow get: if isValidId(settingsId) && settingsId == 'config' && isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isValidId(settingsId)
+        && settingsId == 'config'
+        && isSuperAdmin()
+        && isValidAgencySettings(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingsId)
+        && settingsId == 'config'
+        && isSuperAdmin()
+        && isValidAgencySettings(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Payment Receipts (strictly independent per party; upload NEVER auto-approves)
+    match /paymentReceipts/{receiptId} {
+      allow get: if isValidId(receiptId) && isSignedIn() && (
+        existing().payerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().payerUid == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isValidId(receiptId)
+        && isSignedIn()
+        && isValidPaymentReceipt(incoming())
+        && receiptId == 'rcpt_' + incoming().matchId + '_' + incoming().payerRole
+        && incoming().payerUid == request.auth.uid
+        && incoming().status == 'pending_verification'
+        && incoming().adminNote == ''
+        && incoming().rejectionReason == ''
+        && incoming().verifiedByUid == ''
+        && incoming().verifiedByEmail == ''
+        && incoming().verifiedAtIso == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/matchAgreements/$(incoming().matchId))
+        && get(/databases/$(database)/documents/matchAgreements/$(incoming().matchId)).data.status in ['approved', 'completed']
+        && (!('tutoringMethod' in get(/databases/$(database)/documents/matchAgreements/$(incoming().matchId)).data) || get(/databases/$(database)/documents/matchAgreements/$(incoming().matchId)).data.tutoringMethod != 'online')
+        && (
+          (incoming().payerRole == 'parent' && get(/databases/$(database)/documents/matchAgreements/$(incoming().matchId)).data.parentOwnerId == request.auth.uid) ||
+          (incoming().payerRole == 'teacher' && get(/databases/$(database)/documents/matchAgreements/$(incoming().matchId)).data.tutorOwnerId == request.auth.uid)
+        )
+        && existsAfter(/databases/$(database)/documents/usedTransactionRefs/$(incoming().transactionRefKey));
+
+      allow update: if isValidId(receiptId)
+        && isSignedIn()
+        && isValidPaymentReceipt(incoming())
+        && incoming().matchId == existing().matchId
+        && incoming().payerUid == existing().payerUid
+        && incoming().payerRole == existing().payerRole
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isFinanceAdmin()
+            && incoming().status in ['pending_verification', 'approved', 'rejected', 'resubmission_required']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'adminNote', 'rejectionReason',
+              'verifiedByUid', 'verifiedByEmail', 'verifiedAtIso', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().payerUid == request.auth.uid
+            && existing().status in ['rejected', 'resubmission_required']
+            && incoming().status == 'pending_verification'
+            && incoming().expectedAmountEtb == existing().expectedAmountEtb
+            && incoming().adminNote == existing().adminNote
+            && incoming().rejectionReason == ''
+            && incoming().verifiedByUid == ''
+            && incoming().verifiedByEmail == ''
+            && incoming().verifiedAtIso == ''
+            && existsAfter(/databases/$(database)/documents/usedTransactionRefs/$(incoming().transactionRefKey))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'amountPaidEtb', 'transactionRef', 'transactionRefKey', 'transactionDate',
+              'paymentDescription', 'receiptFileName', 'receiptMimeType', 'receiptDataUrl',
+              'status', 'rejectionReason', 'verifiedByUid', 'verifiedByEmail',
+              'verifiedAtIso', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(receiptId) && isSuperAdmin();
+    }
+
+    // Duplicate Telebirr Transaction Reference Registry
+    match /usedTransactionRefs/{refKey} {
+      allow get: if isValidId(refKey) && isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isValidId(refKey)
+        && isSignedIn()
+        && refKey.matches('^[A-Z0-9]+$')
+        && isValidUsedTransactionRef(incoming())
+        && incoming().payerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(refKey) && isFinanceAdmin();
+    }
+
+    // In-App Notifications
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn() && (
+        existing().recipientUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().recipientUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(notifId)
+        && isSignedIn()
+        && isValidNotification(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().read == false
+        && incoming().createdAt == request.time
+        && (isAdmin() || incoming().recipientUid == request.auth.uid);
+      allow update: if isValidId(notifId)
+        && isSignedIn()
+        && isValidNotification(incoming())
+        && existing().recipientUid == request.auth.uid
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notifId) && isSignedIn() && (
+        existing().recipientUid == request.auth.uid || isAdmin()
+      );
+    }
+
+    // Complaints & Replacement Requests
+    match /complaints/{complaintId} {
+      allow get: if isValidId(complaintId) && isSignedIn() && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(complaintId)
+        && isSignedIn()
+        && isValidComplaint(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().status in ['open', 'submitted']
+        && incoming().adminResponse == ''
+        && incoming().handledByUid == ''
+        && incoming().handledByEmail == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(complaintId)
+        && isMonitoringAdmin()
+        && isValidComplaint(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'adminResponse', 'handledByUid', 'handledByEmail', 'updatedAt'
+        ]);
+      allow delete: if isValidId(complaintId) && isSuperAdmin();
+    }
+
+    // Immutable Admin Audit Logs (append-only)
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId)
+        && isAdmin()
+        && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Admin-only Teacher CV Evaluations (isolated from parents & teachers)
+    match /teacherEvaluations/{tutorId} {
+      allow get: if isValidId(tutorId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(tutorId)
+        && isTeacherAdmin()
+        && isValidTeacherEvaluation(incoming())
+        && incoming().tutorId == tutorId
+        && incoming().evaluatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(tutorId)
+        && isTeacherAdmin()
+        && isValidTeacherEvaluation(incoming())
+        && incoming().tutorId == tutorId
+        && incoming().evaluatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(tutorId) && isSuperAdmin();
+    }
+
+    // Admin-only Private Complaint Investigation Notes (append-only, isolated from users)
+    match /complaintNotes/{noteId} {
+      allow get: if isValidId(noteId) && isMonitoringAdmin();
+      allow list: if isMonitoringAdmin();
+      allow create: if isValidId(noteId)
+        && isMonitoringAdmin()
+        && isValidComplaintNote(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Online Learning Settings (public config read, admin-only write)
+    match /learningSettings/{settingsId} {
+      allow get: if isValidId(settingsId) && settingsId == 'config';
+      allow list: if isAdmin();
+      allow create: if isValidId(settingsId)
+        && settingsId == 'config'
+        && isAdmin()
+        && isValidLearningSettings(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingsId)
+        && settingsId == 'config'
+        && isAdmin()
+        && isValidLearningSettings(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(settingsId) && settingsId == 'config' && isSuperAdmin();
+    }
+
+    // Educational YouTube Video Lessons (approved public, edits admin-only)
+    match /videoLessons/{videoId} {
+      allow get: if isValidId(videoId) && (existing().approved == true || isAdmin());
+      allow list: if existing().approved == true || isAdmin();
+      allow create: if isValidId(videoId)
+        && isAdmin()
+        && isValidVideoLesson(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(videoId)
+        && isAdmin()
+        && isValidVideoLesson(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(videoId) && isAdmin();
+    }
+
+    // Per-Student Video Lesson Progress (owner read/write, admin read)
+    match /studentVideoProgress/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isSignedIn()
+        && userId == request.auth.uid
+        && isValidStudentVideoProgress(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && userId == request.auth.uid
+        && isValidStudentVideoProgress(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && (isAdmin() || (isSignedIn() && userId == request.auth.uid));
+    }
+
+    // Append-Only AI Tutor Usage Logs (owner create/get, admin list/delete)
+    match /aiUsageLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(logId)
+        && isSignedIn()
+        && isValidAiUsageLog(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+
+    // External Educational Platforms (approved & active public read; admin CRUD)
+    match /externalPlatforms/{platformId} {
+      allow get: if isValidId(platformId) && ((existing().approved == true && existing().disabled == false) || isAdmin());
+      allow list: if (existing().approved == true && existing().disabled == false) || isAdmin();
+      allow create: if isValidId(platformId)
+        && isAdmin()
+        && isValidExternalPlatform(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(platformId)
+        && isAdmin()
+        && isValidExternalPlatform(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(platformId) && isAdmin();
+    }
+
+    // External Learning Broker Sessions (owner read/write; admin list/get/delete for retention cleanup)
+    match /brokerSessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(sessionId)
+        && isSignedIn()
+        && isValidBrokerSession(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(sessionId)
+        && isSignedIn()
+        && isValidBrokerSession(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(sessionId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Reusable Approved Assessment Questions (approved public read; admin CRUD)
+    match /reusableQuestions/{questionId} {
+      allow get: if isValidId(questionId) && (existing().approved == true || isAdmin());
+      allow list: if existing().approved == true || isAdmin();
+      allow create: if isValidId(questionId)
+        && isAdmin()
+        && isValidReusableQuestion(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(questionId)
+        && isAdmin()
+        && isValidReusableQuestion(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(questionId) && isAdmin();
     }
 
     // Connection check doc

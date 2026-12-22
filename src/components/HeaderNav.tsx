@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Globe, LogIn, Menu, Moon, Sun, X } from 'lucide-react';
+import { Bell, Globe, LogIn, Menu, Moon, Sun, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import type { TranslationDict } from '../i18n/translations';
 import type { Language } from '../types';
@@ -33,10 +33,13 @@ interface HeaderNavProps {
   user: User | null;
   isAdmin: boolean;
   unreadMessagesCount?: number;
+  notificationsCount?: number;
   pendingAdminCount?: number;
   approvedMatchCount?: number;
+  onOpenNotifications?: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
+  signingIn?: boolean;
 }
 
 export const BirhanLogoMark: React.FC<{ className?: string }> = ({ className = 'w-10 h-10' }) => (
@@ -63,10 +66,13 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   user,
   isAdmin,
   unreadMessagesCount = 0,
+  notificationsCount = 0,
   pendingAdminCount = 0,
   approvedMatchCount = 0,
+  onOpenNotifications,
   onSignIn,
   onSignOut,
+  signingIn = false,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -194,6 +200,22 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
               )}
             </button>
           )}
+          {user && onOpenNotifications && (
+            <button
+              type="button"
+              onClick={onOpenNotifications}
+              aria-label="Notifications"
+              title="Notifications"
+              className="relative p-2 text-slate-600 dark:text-slate-300 bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700 rounded-xl hover:bg-blue-50 dark:hover:bg-slate-700 hover:text-[#1D4ED8] dark:hover:text-white transition-colors shrink-0"
+            >
+              <Bell className="w-4 h-4" />
+              {notificationsCount > 0 && (
+                <span className="font-mono-nums absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+                  {notificationsCount > 9 ? '9+' : notificationsCount}
+                </span>
+              )}
+            </button>
+          )}
           <PWAInstallButton t={t} />
           {user ? (
             <button
@@ -213,10 +235,11 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
             <button
               type="button"
               onClick={onSignIn}
+              aria-busy={signingIn}
               className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-white bg-[#1D4ED8] dark:bg-blue-600 rounded-xl hover:bg-[#1E40AF] dark:hover:bg-blue-500 transition-all shadow-xs hover:-translate-y-[1px] whitespace-nowrap shrink-0"
             >
               <LogIn className="w-3.5 h-3.5" />
-              <span>{t.signIn}</span>
+              <span>{signingIn ? 'Signing in...' : t.signIn}</span>
             </button>
           )}
 

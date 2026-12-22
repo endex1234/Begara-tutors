@@ -14,18 +14,20 @@ import {
 import {
   AlertCircle,
   ArrowLeft,
-  BarChart3,
   CheckCircle2,
   ClipboardList,
   Download,
+  ExternalLink,
   Eye,
   FileText,
   Lock,
   MessageSquare,
   Pencil,
   Plus,
+  Printer,
   Receipt,
   RotateCcw,
+  Search,
   ShieldCheck,
   Tag,
   Trash2,
@@ -38,22 +40,44 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import { formatGradeLabel, type TranslationDict } from '../i18n/translations';
 import {
   type AdminMember,
+  type AdminRole,
+  type AgencyComplaint,
+  type AgencySettings,
+  type AssignmentWorkflowStatus,
+  type AuditLogEntry,
   type ChatTarget,
+  type ComplaintNote,
   type Language,
   type MatchAgreement,
   type ParentRequest,
+  type PaymentReceipt,
   type PrivateDocument,
   type PromoCode,
   type SavedStudyItem,
   type SessionLog,
+  type TeacherEvaluation,
   type TutorProfile,
 } from '../types';
+import { ADMIN_ROLE_LIST, ADMIN_ROLE_META, getAdminPermissions } from '../utils/adminRoles';
+import { createNotification, writeAuditLog } from '../utils/agencyActions';
+import {
+  getEffectiveAssignmentRef,
+  getEffectiveTutoringMethod,
+  RECEIPT_STATUS_META,
+  WORKFLOW_STATUS_LIST,
+  WORKFLOW_STATUS_META,
+} from '../utils/commission';
 import { formatEthiopianDate } from '../utils/ethiopianDate';
 import { ReceiptModal } from './ReceiptModal';
 import { WeeklyReportModal } from './WeeklyReportModal';
 import { AdminCoursesManager } from './AdminCoursesManager';
 import { ClassTimetablePanel } from './ClassTimetablePanel';
-import { downloadCsv } from '../utils/csvExport';
+import { AdminAssignTutorPanel } from './AdminAssignTutorPanel';
+import { ReceiptVerificationPanel } from './ReceiptVerificationPanel';
+import { ComplaintsPanel } from './ComplaintsPanel';
+import { AuditLogPanel } from './AuditLogPanel';
+import { AgencySettingsPanel } from './AgencySettingsPanel';
+import { FinancialAnalyticsPanel } from './FinancialAnalyticsPanel';
 import {
   dataUrlToBlob,
   decodeTextDataUrl,
@@ -70,14 +94,28 @@ interface AdminPortalSectionProps {
   user: User | null;
   isAdmin: boolean;
   isSuperAdmin?: boolean;
+  adminRole?: AdminRole;
   allParents: ParentRequest[];
   allTutors: TutorProfile[];
   allMatches: MatchAgreement[];
   allSessionLogs?: SessionLog[];
   promoCodes?: PromoCode[];
   savedStudyItems?: SavedStudyItem[];
+  agencySettings?: AgencySettings | null;
+  allReceipts?: PaymentReceipt[];
+  allComplaints?: AgencyComplaint[];
+  complaintNotes?: ComplaintNote[];
+  teacherEvaluations?: TeacherEvaluation[];
+  auditLogs?: AuditLogEntry[];
   unreadSupportCount?: number;
+  onSettingsSaved?: (next: AgencySettings) => void;
   onSignIn: () => void;
+  onSignOut?: () => void;
+  signingIn?: boolean;
+  signInNotice?: string | null;
+  showOpenInNewTab?: boolean;
+  openInNewTabUrl?: string;
+  onDismissSignInNotice?: () => void;
   onRefresh: () => void;
   onOpenChat?: (target: ChatTarget) => void;
   onBack?: () => void;
@@ -96,24 +134,57 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
   user,
   isAdmin,
   isSuperAdmin = false,
+  adminRole,
   allParents,
   allTutors,
   allMatches,
   allSessionLogs = [],
   promoCodes = [],
   savedStudyItems = [],
+  agencySettings = null,
+  allReceipts = [],
+  allComplaints = [],
+  complaintNotes = [],
+  teacherEvaluations = [],
+  auditLogs = [],
   unreadSupportCount = 0,
+  onSettingsSaved,
   onSignIn,
+  onSignOut,
+  signingIn = false,
+  signInNotice = null,
+  showOpenInNewTab = false,
+  openInNewTabUrl = '',
+  onDismissSignInNotice,
   onRefresh,
   onOpenChat,
   onBack,
 }) => {
-  const [activeTab, setActiveTab] = useState<'applications' | 'matches' | 'courses' | 'quotas' | 'analytics' | 'promos' | 'admins'>('applications');
+  const effectiveRole: AdminRole = isSuperAdmin ? 'super_admin' : adminRole || 'admin';
+  const perms = getAdminPermissions(effectiveRole);
+  const [activeTab, setActiveTab] = useState<
+    | 'applications'
+    | 'assign'
+    | 'matches'
+    | 'receipts'
+    | 'complaints'
+    | 'courses'
+    | 'quotas'
+    | 'analytics'
+    | 'promos'
+    | 'audit'
+    | 'admins'
+    | 'settings'
+  >('applications');
   const [adminMembers, setAdminMembers] = useState<AdminMember[]>([]);
+  const [replacementParentId, setReplacementParentId] = useState<string | undefined>(undefined);
+  const [appSearch, setAppSearch] = useState('');
+  const [appStatusFilter, setAppStatusFilter] = useState<'all' | 'pending_review' | 'active' | 'closed'>('all');
   const [loadingAdmins, setLoadingAdmins] = useState(false);
   const [newAdminUid, setNewAdminUid] = useState('');
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newAdminName, setNewAdminName] = useState('');
+  const [newAdminRole, setNewAdminRole] = useState<AdminRole>('operations_admin');
   const [uidCopied, setUidCopied] = useState(false);
   const [inspectedDoc, setInspectedDoc] = useState<PrivateDocument | null>(null);
   const [receiptMatch, setReceiptMatch] = useState<MatchAgreement | null>(null);
@@ -224,17 +295,28 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
     setActionBusyId('add_admin');
     setFeedback(null);
     try {
+      const assignedRole: AdminRole =
+        cleanEmail === 'nbrete2013@gmail.com' ? 'super_admin' : newAdminRole;
       await setDoc(doc(db, 'admins', cleanUid), {
         email: cleanEmail.slice(0, 120),
         displayName: cleanName.slice(0, 100),
-        role: cleanEmail === 'nbrete2013@gmail.com' ? 'super_admin' : 'admin',
+        role: assignedRole,
         addedByEmail: (user.email || 'nbrete2013@gmail.com').slice(0, 120),
         createdAt: serverTimestamp(),
+      });
+      await writeAuditLog(db, {
+        actorUid: user.uid,
+        actorEmail: user.email || '',
+        actorRole: effectiveRole,
+        action: 'admin_added',
+        targetType: 'admin',
+        targetId: cleanUid,
+        summary: `Added administrator ${cleanEmail} with role ${assignedRole}.`,
       });
       setNewAdminUid('');
       setNewAdminEmail('');
       setNewAdminName('');
-      setFeedback(`Administrator added: ${cleanEmail}`);
+      setFeedback(`Administrator added: ${cleanEmail} (${ADMIN_ROLE_META[assignedRole].label})`);
       await loadAdminMembers();
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : 'Failed to add administrator.');
@@ -249,6 +331,17 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
     setFeedback(null);
     try {
       await deleteDoc(doc(db, 'admins', member.uid));
+      if (user) {
+        await writeAuditLog(db, {
+          actorUid: user.uid,
+          actorEmail: user.email || '',
+          actorRole: effectiveRole,
+          action: 'admin_removed',
+          targetType: 'admin',
+          targetId: member.uid,
+          summary: `Removed administrator ${member.email}.`,
+        });
+      }
       setFeedback(`Removed administrator: ${member.email}`);
       await loadAdminMembers();
     } catch (err) {
@@ -440,17 +533,45 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
   };
 
   const verifyAndOpenParent = async (req: ParentRequest, approve: boolean) => {
+    if (!perms.canVerifyParents) {
+      setFeedback('Your admin role does not have permission to verify parent requests.');
+      return;
+    }
     if (!req.hasNationalId && approve) {
       setFeedback('Cannot approve parent request without a National ID.');
       return;
     }
     setActionBusyId(req.id);
+    const nextStatus = approve ? 'open' : 'closed';
     try {
       await updateDoc(doc(db, 'parents', req.id), {
         nationalIdVerified: approve,
-        status: approve ? 'open' : 'closed',
+        status: nextStatus,
         updatedAt: serverTimestamp(),
       });
+      if (user) {
+        await createNotification(db, {
+          recipientUid: req.ownerId,
+          category: 'application',
+          title: approve ? 'Parent Request Verified & Open' : 'Parent Request Closed',
+          message: approve
+            ? `Your tutoring request for ${req.studentName} (${req.gradeLevel}) has been ID-verified and is now ready for tutor matching.`
+            : `Your tutoring request for ${req.studentName} was closed by the coordinator. Contact support if you need help.`,
+          relatedId: req.id,
+          createdByUid: user.uid,
+        }).catch(() => undefined);
+        await writeAuditLog(db, {
+          actorUid: user.uid,
+          actorEmail: user.email || '',
+          actorRole: effectiveRole,
+          action: approve ? 'parent_verified' : 'parent_closed',
+          targetType: 'parent',
+          targetId: req.id,
+          summary: `${approve ? 'Verified & opened' : 'Closed'} parent request for ${req.studentName}.`,
+          previousValue: req.status,
+          newValue: nextStatus,
+        }).catch(() => undefined);
+      }
       setFeedback(approve ? `Approved parent request for ${req.studentName}.` : `Closed request.`);
       onRefresh();
     } catch (err) {
@@ -461,18 +582,46 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
   };
 
   const verifyAndApproveTutor = async (tutor: TutorProfile, approve: boolean) => {
+    if (!perms.canVerifyTeachers) {
+      setFeedback('Your admin role does not have permission to verify teacher profiles.');
+      return;
+    }
     if ((!tutor.hasNationalId || !tutor.hasCv) && approve) {
       setFeedback('Cannot approve tutor without both National ID and CV.');
       return;
     }
     setActionBusyId(tutor.id);
+    const nextStatus = approve ? 'approved' : 'rejected';
     try {
       await updateDoc(doc(db, 'tutors', tutor.id), {
         nationalIdVerified: approve,
         cvVerified: approve,
-        status: approve ? 'approved' : 'rejected',
+        status: nextStatus,
         updatedAt: serverTimestamp(),
       });
+      if (user) {
+        await createNotification(db, {
+          recipientUid: tutor.ownerId,
+          category: 'application',
+          title: approve ? 'Tutor Profile Verified & Approved' : 'Tutor Application Declined',
+          message: approve
+            ? `Congratulations ${tutor.fullName}! Your National ID and CV have been verified. You can now be assigned to students by our coordinators.`
+            : `Your tutor application (${tutor.fullName}) was not approved at this time. Contact support for details.`,
+          relatedId: tutor.id,
+          createdByUid: user.uid,
+        }).catch(() => undefined);
+        await writeAuditLog(db, {
+          actorUid: user.uid,
+          actorEmail: user.email || '',
+          actorRole: effectiveRole,
+          action: approve ? 'tutor_verified' : 'tutor_rejected',
+          targetType: 'tutor',
+          targetId: tutor.id,
+          summary: `${approve ? 'Verified ID & CV and approved' : 'Rejected'} tutor ${tutor.fullName}.`,
+          previousValue: tutor.status,
+          newValue: nextStatus,
+        }).catch(() => undefined);
+      }
       setFeedback(approve ? `Verified & approved tutor ${tutor.fullName}.` : `Declined tutor.`);
       onRefresh();
     } catch (err) {
@@ -573,6 +722,35 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
           status: 'approved',
           updatedAt: serverTimestamp(),
         });
+      }
+      if (user) {
+        await writeAuditLog(db, {
+          actorUid: user.uid,
+          actorEmail: user.email || '',
+          actorRole: effectiveRole,
+          action: `assignment_${newStatus}`,
+          targetType: 'assignment',
+          targetId: match.id,
+          summary: `Updated assignment ${getEffectiveAssignmentRef(match)} (${match.parentDisplayName} ↔ ${match.tutorDisplayName}) to ${newStatus}.`,
+        });
+        if (newStatus === 'approved') {
+          await createNotification(db, {
+            recipientUid: match.parentOwnerId,
+            category: 'assignment',
+            title: 'Assignment Approved',
+            message: `Your tutoring assignment ${getEffectiveAssignmentRef(match)} with ${match.tutorDisplayName} is approved.`,
+            relatedId: match.id,
+            createdByUid: user.uid,
+          });
+          await createNotification(db, {
+            recipientUid: match.tutorOwnerId,
+            category: 'assignment',
+            title: 'Assignment Approved',
+            message: `Your tutoring assignment ${getEffectiveAssignmentRef(match)} for ${match.studentName} is approved.`,
+            relatedId: match.id,
+            createdByUid: user.uid,
+          });
+        }
       }
       setFeedback(`Agreement ${match.id} updated to ${newStatus}.`);
       onRefresh();
@@ -686,134 +864,71 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
     }
   };
 
-  const totalCollectedOffline = allMatches.reduce((sum, m) => {
-    return (
-      sum +
-      (m.parentOfflineFeePaid ? m.parentOfflineFeeEtb : 0) +
-      (m.tutorOfflineFeePaid ? m.tutorOfflineFeeEtb : 0)
-    );
-  }, 0);
-
-  const totalLoggedHours = allSessionLogs.reduce((sum, l) => sum + (Number(l.hours) || 0), 0);
-
-  const toDateMonth = (raw: unknown): string => {
-    if (!raw) return 'Unknown';
-    if (typeof raw === 'object' && raw !== null && 'toDate' in raw && typeof (raw as { toDate: () => Date }).toDate === 'function') {
-      return (raw as { toDate: () => Date }).toDate().toISOString().slice(0, 7);
+  const approvedReceiptRevenue = allReceipts.reduce(
+    (sum, r) => sum + (r.status === 'approved' ? Number(r.amountPaidEtb) || 0 : 0),
+    0
+  );
+  const receiptCoveredKeys = new Set(
+    allReceipts.filter((r) => r.status === 'approved').map((r) => `${r.matchId}_${r.payerRole}`)
+  );
+  const legacyPaidRevenue = allMatches.reduce((sum, m) => {
+    let add = 0;
+    if (m.parentOfflineFeePaid && !receiptCoveredKeys.has(`${m.id}_parent`)) {
+      add += m.parentOfflineFeeEtb || 0;
     }
-    if (typeof raw === 'string' && raw.length >= 7) return raw.slice(0, 7);
-    return 'Unknown';
-  };
+    if (m.tutorOfflineFeePaid && !receiptCoveredKeys.has(`${m.id}_teacher`)) {
+      add += m.tutorOfflineFeeEtb || 0;
+    }
+    return sum + add;
+  }, 0);
+  const totalCollectedOffline = approvedReceiptRevenue + legacyPaidRevenue;
 
-  const matchesByMonth = Object.entries(
-    allMatches.reduce<Record<string, number>>((acc, m) => {
-      const k = toDateMonth(m.createdAt);
-      acc[k] = (acc[k] || 0) + 1;
-      return acc;
-    }, {})
-  )
-    .sort((a, b) => a[0].localeCompare(b[0]))
-    .slice(-6);
+  const pendingReviewsCount =
+    allParents.filter((p) => p.status === 'pending_review').length +
+    allTutors.filter((tut) => tut.status === 'pending_review').length;
+  const pendingReceiptsCount = allReceipts.filter(
+    (r) => r.status === 'pending_verification' || r.status === 'receipt_uploaded'
+  ).length;
+  const activeComplaintsCount = allComplaints.filter((c) =>
+    ['open', 'submitted', 'under_review', 'under_investigation', 'awaiting_response'].includes(c.status)
+  ).length;
+  const declineRequestedCount = allMatches.filter(
+    (m) => m.teacherResponse === 'declined_requested' && m.status !== 'rejected' && m.status !== 'completed'
+  ).length;
+  const pendingMatchApprovalsCount = allMatches.filter(
+    (m) => m.status === 'pending_admin_approval'
+  ).length;
+  const telebirrMissing =
+    isSuperAdmin && (!agencySettings?.telebirrPhone?.trim() || !agencySettings?.telebirrAccountName?.trim());
 
-  const topSubjects = Object.entries(
-    allParents.reduce<Record<string, number>>((acc, p) => {
-      p.subjects.forEach((s) => {
-        acc[s] = (acc[s] || 0) + 1;
-      });
-      return acc;
-    }, {})
-  )
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 6);
-
-  const topGrades = Object.entries(
-    allParents.reduce<Record<string, number>>((acc, p) => {
-      acc[p.gradeLevel] = (acc[p.gradeLevel] || 0) + 1;
-      return acc;
-    }, {})
-  )
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 6);
-
-  const exportMatchesCsv = () => {
-    downloadCsv(
-      `birhan-matches-${new Date().toISOString().slice(0, 10)}.csv`,
-      [
-        'Match ID',
-        'Parent',
-        'Student',
-        'Tutor',
-        'Grade',
-        'Village',
-        'Rate (ETB/hr)',
-        'Status',
-        'Promo Code',
-        'Discount (ETB)',
-        'Payment Method',
-        'Payment Reference',
-        'Payment Status',
-        'Parent Fee (ETB)',
-        'Parent Paid',
-        'Tutor Fee (ETB)',
-        'Tutor Paid',
-      ],
-      allMatches.map((m) => [
-        m.id,
-        m.parentDisplayName,
-        m.studentName,
-        m.tutorDisplayName,
-        m.gradeLevel,
-        m.village,
-        m.agreedHourlyRate,
-        m.status,
-        m.promoCode || '',
-        m.discountEtb || 0,
-        m.paymentMethod || 'none',
-        m.paymentReference || '',
-        m.paymentStatus || 'none',
-        m.parentOfflineFeeEtb,
-        m.parentOfflineFeePaid ? 'Yes' : 'No',
-        m.tutorOfflineFeeEtb,
-        m.tutorOfflineFeePaid ? 'Yes' : 'No',
-      ])
+  const appQuery = appSearch.trim().toLowerCase();
+  const filteredParents = allParents.filter((p) => {
+    if (appStatusFilter === 'pending_review' && p.status !== 'pending_review') return false;
+    if (appStatusFilter === 'active' && p.status !== 'open' && p.status !== 'matched') return false;
+    if (appStatusFilter === 'closed' && p.status !== 'closed') return false;
+    if (!appQuery) return true;
+    return (
+      p.parentFirstName.toLowerCase().includes(appQuery) ||
+      p.studentName.toLowerCase().includes(appQuery) ||
+      p.village.toLowerCase().includes(appQuery) ||
+      p.city.toLowerCase().includes(appQuery) ||
+      p.gradeLevel.toLowerCase().includes(appQuery) ||
+      p.subjects.some((s) => s.toLowerCase().includes(appQuery))
     );
-  };
-
-  const exportSessionsCsv = () => {
-    downloadCsv(
-      `birhan-sessions-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['Session ID', 'Match ID', 'Date', 'Student', 'Tutor', 'Hours', 'Topic', 'Parent Confirmed'],
-      allSessionLogs.map((l) => [
-        l.id,
-        l.matchId,
-        l.date,
-        l.studentName,
-        l.tutorDisplayName,
-        l.hours,
-        l.topicNote,
-        l.parentConfirmed ? 'Yes' : 'No',
-      ])
+  });
+  const filteredTutors = allTutors.filter((tut) => {
+    if (appStatusFilter === 'pending_review' && tut.status !== 'pending_review') return false;
+    if (appStatusFilter === 'active' && tut.status !== 'approved') return false;
+    if (appStatusFilter === 'closed' && tut.status !== 'rejected' && tut.status !== 'paused') return false;
+    if (!appQuery) return true;
+    return (
+      tut.fullName.toLowerCase().includes(appQuery) ||
+      tut.city.toLowerCase().includes(appQuery) ||
+      (tut.university || '').toLowerCase().includes(appQuery) ||
+      tut.villagesCovered.some((v) => v.toLowerCase().includes(appQuery)) ||
+      tut.subjects.some((s) => s.toLowerCase().includes(appQuery))
     );
-  };
-
-  const exportTutorsCsv = () => {
-    downloadCsv(
-      `birhan-tutors-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['Tutor ID', 'Full Name', 'City', 'Villages', 'Grades', 'Subjects', 'Min Rate', 'Max Rate', 'Experience (yrs)', 'Status'],
-      allTutors.map((tut) => [
-        tut.id,
-        tut.fullName,
-        tut.city,
-        tut.villagesCovered.join('; '),
-        tut.gradesTaught.join('; '),
-        tut.subjects.join('; '),
-        tut.hourlyRateMin,
-        tut.hourlyRateMax,
-        tut.experienceYears,
-        tut.status,
-      ])
-    );
-  };
+  });
 
   const adminInputClass =
     'w-full px-3.5 py-2 text-sm bg-[#F8FAFC] dark:bg-[#0B1120] focus:bg-white dark:focus:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 transition-colors focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]';
@@ -836,9 +951,19 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
 
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
           <div className="space-y-2 max-w-2xl">
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 tracking-tight text-balance">
-              {t.adminTitle}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 tracking-tight text-balance">
+                {t.adminTitle}
+              </h2>
+              {isAdmin && ADMIN_ROLE_META[effectiveRole] && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${ADMIN_ROLE_META[effectiveRole].badgeClass}`}
+                >
+                  <ShieldCheck className="w-3 h-3" />
+                  {ADMIN_ROLE_META[effectiveRole].label}
+                </span>
+              )}
+            </div>
             <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">{t.adminSubtitle}</p>
           </div>
 
@@ -858,6 +983,19 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                   ({allParents.length + allTutors.length})
                 </span>
               </button>
+              {perms.canAssignTutors && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('assign')}
+                  className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                    activeTab === 'assign'
+                      ? 'bg-[#1D4ED8] text-white shadow-xs font-semibold'
+                      : 'text-[#1D4ED8] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-900'
+                  }`}
+                >
+                  Assign Tutor
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveTab('matches')}
@@ -869,6 +1007,34 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
               >
                 Matches{' '}
                 <span className="font-mono-nums text-slate-500 dark:text-slate-400 ml-0.5">({allMatches.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('receipts')}
+                className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                  activeTab === 'receipts'
+                    ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Receipts{' '}
+                <span className="font-mono-nums text-amber-700 dark:text-amber-400 ml-0.5">
+                  ({allReceipts.filter((r) => r.status === 'pending_verification' || r.status === 'receipt_uploaded').length})
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('complaints')}
+                className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                  activeTab === 'complaints'
+                    ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Complaints{' '}
+                <span className="font-mono-nums text-slate-500 dark:text-slate-400 ml-0.5">
+                  ({allComplaints.filter((c) => ['open', 'submitted', 'under_review', 'under_investigation', 'awaiting_response'].includes(c.status)).length})
+                </span>
               </button>
               <button
                 type="button"
@@ -915,72 +1081,232 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
               >
                 {t.adminQuotasTab}
               </button>
-              {isSuperAdmin && (
+              {perms.canViewAuditLogs && (
                 <button
                   type="button"
-                  onClick={() => setActiveTab('admins')}
+                  onClick={() => setActiveTab('audit')}
                   className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
-                    activeTab === 'admins'
-                      ? 'bg-[#1D4ED8] text-white shadow-xs font-semibold'
-                      : 'text-[#1D4ED8] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-900'
+                    activeTab === 'audit'
+                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
-                  Admins
+                  Audit Log
                 </button>
+              )}
+              {isSuperAdmin && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('admins')}
+                    className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                      activeTab === 'admins'
+                        ? 'bg-[#1D4ED8] text-white shadow-xs font-semibold'
+                        : 'text-[#1D4ED8] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-900'
+                    }`}
+                  >
+                    Admins
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('settings')}
+                    className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                      activeTab === 'settings'
+                        ? 'bg-[#1D4ED8] text-white shadow-xs font-semibold'
+                        : 'text-[#1D4ED8] dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-slate-900'
+                    }`}
+                  >
+                    Settings
+                  </button>
+                </>
               )}
             </div>
           )}
         </div>
 
         {!isAdmin ? (
-          <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-            <div className="flex items-start gap-4">
-              <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 shrink-0">
-                <Lock className="w-5 h-5" />
+          <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] p-8 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+              <div className="flex items-start gap-4">
+                <div className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 shrink-0">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                    Coordinator Verification Gate
+                  </h3>
+                  <p className="text-sm text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed">{t.adminOnlyNotice}</p>
+                  {user && (
+                    <div className="pt-2 space-y-2">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Currently signed in as: <span className="font-mono-nums">{user.email}</span>. Administrator access is verified server-side by Firebase Authentication and Firestore Security Rules.
+                      </p>
+                      {(user.email || '').trim().toLowerCase() === 'nbrete2013@gmail.com' && !user.emailVerified && (
+                        <p className="text-xs font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 rounded-lg px-3 py-2">
+                          Your Google account email is not marked as verified yet. Please verify your email or sign in again with a verified Google account to unlock Admin Review.
+                        </p>
+                      )}
+                      <div className="inline-flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/70 text-xs">
+                        <span className="text-slate-600 dark:text-slate-300 font-medium">Your UID:</span>
+                        <code className="font-mono-nums text-[#1D4ED8] dark:text-blue-300 font-semibold break-all">
+                          {user.uid}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(user.uid).catch(() => undefined);
+                            setUidCopied(true);
+                            setTimeout(() => setUidCopied(false), 1800);
+                          }}
+                          className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-700 text-[#1D4ED8] dark:text-blue-300 font-semibold hover:bg-blue-100"
+                        >
+                          {uidCopied ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
-              <div className="space-y-1">
-                <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-                  Coordinator Verification Gate
-                </h3>
-                <p className="text-sm text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed">{t.adminOnlyNotice}</p>
-                {user && (
-                  <div className="pt-2 space-y-2">
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Currently signed in as: <span className="font-mono-nums">{user.email}</span>. Administrator access is verified server-side by Firebase Authentication and Firestore Security Rules.
-                    </p>
-                    <div className="inline-flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/70 text-xs">
-                      <span className="text-slate-600 dark:text-slate-300 font-medium">Your UID:</span>
-                      <code className="font-mono-nums text-[#1D4ED8] dark:text-blue-300 font-semibold break-all">
-                        {user.uid}
-                      </code>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {!user ? (
+                  <button
+                    type="button"
+                    onClick={onSignIn}
+                    aria-busy={signingIn}
+                    className="px-5 py-2.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {signingIn ? 'Signing in...' : t.signIn}
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={onSignIn}
+                      aria-busy={signingIn}
+                      className="px-4 py-2 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors whitespace-nowrap shrink-0"
+                    >
+                      {signingIn ? 'Switching...' : 'Switch Google account'}
+                    </button>
+                    {onSignOut && (
                       <button
                         type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(user.uid).catch(() => undefined);
-                          setUidCopied(true);
-                          setTimeout(() => setUidCopied(false), 1800);
-                        }}
-                        className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-700 text-[#1D4ED8] dark:text-blue-300 font-semibold hover:bg-blue-100"
+                        onClick={onSignOut}
+                        className="px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
                       >
-                        {uidCopied ? 'Copied' : 'Copy'}
+                        {t.signOut}
                       </button>
-                    </div>
-                  </div>
+                    )}
+                  </>
                 )}
               </div>
             </div>
-            {!user && (
-              <button
-                type="button"
-                onClick={onSignIn}
-                className="px-5 py-2.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] transition-colors whitespace-nowrap shrink-0"
-              >
-                {t.signIn}
-              </button>
+
+            {signInNotice && (
+              <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 text-xs text-amber-950 dark:text-amber-100 flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1.5">
+                    <p className="leading-relaxed">{signInNotice}</p>
+                    {showOpenInNewTab && openInNewTabUrl && (
+                      <a
+                        href={openInNewTabUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 font-semibold text-[#1D4ED8] dark:text-blue-300 underline hover:text-[#1E40AF]"
+                      >
+                        <span>Open app in a new tab to sign in</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+                {onDismissSignInNotice && (
+                  <button
+                    type="button"
+                    onClick={onDismissSignInNotice}
+                    className="p-0.5 text-amber-700 dark:text-amber-300 hover:text-amber-950 dark:hover:text-white shrink-0"
+                    aria-label="Dismiss sign-in notice"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             )}
           </div>
         ) : (
           <div className="space-y-8">
+            {/* Admin Action Center ("Needs Attention") */}
+            {(telebirrMissing ||
+              pendingReviewsCount > 0 ||
+              pendingReceiptsCount > 0 ||
+              activeComplaintsCount > 0 ||
+              declineRequestedCount > 0 ||
+              pendingMatchApprovalsCount > 0) && (
+              <div className="bg-white dark:bg-[#111827] border border-amber-200/90 dark:border-amber-800/60 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300 mr-1">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>Needs Attention:</span>
+                </span>
+                {telebirrMissing && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('settings')}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 transition-colors"
+                  >
+                    Set Agency Telebirr Phone →
+                  </button>
+                )}
+                {pendingReviewsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppStatusFilter('pending_review');
+                      setActiveTab('applications');
+                    }}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-50 dark:bg-blue-950/50 text-[#1D4ED8] dark:text-blue-300 border border-blue-200 dark:border-blue-800 hover:bg-blue-100 transition-colors"
+                  >
+                    {pendingReviewsCount} ID/CV Review{pendingReviewsCount === 1 ? '' : 's'}
+                  </button>
+                )}
+                {pendingMatchApprovalsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('matches')}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 transition-colors"
+                  >
+                    {pendingMatchApprovalsCount} Match Approval{pendingMatchApprovalsCount === 1 ? '' : 's'}
+                  </button>
+                )}
+                {pendingReceiptsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('receipts')}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 transition-colors"
+                  >
+                    {pendingReceiptsCount} Receipt{pendingReceiptsCount === 1 ? '' : 's'} to Verify
+                  </button>
+                )}
+                {activeComplaintsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('complaints')}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-orange-50 dark:bg-orange-950/50 text-orange-800 dark:text-orange-300 border border-orange-200 dark:border-orange-800 hover:bg-orange-100 transition-colors"
+                  >
+                    {activeComplaintsCount} Active Complaint{activeComplaintsCount === 1 ? '' : 's'}
+                  </button>
+                )}
+                {declineRequestedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('matches')}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800 hover:bg-rose-100 transition-colors"
+                  >
+                    {declineRequestedCount} Teacher Decline Request{declineRequestedCount === 1 ? '' : 's'}
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Summary Strip */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
@@ -1002,8 +1328,8 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                 </div>
               </div>
               <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Offline Fees Received</div>
-                <div className="font-mono-nums text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1.5">
+                <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Verified Commission Revenue</div>
+                <div className="font-mono-nums text-2xl font-bold text-emerald-700 dark:text-emerald-400 mt-1.5">
                   {totalCollectedOffline.toLocaleString()} ETB
                 </div>
               </div>
@@ -1023,20 +1349,56 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
             )}
 
             {activeTab === 'applications' ? (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Parent Applications */}
-                <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
-                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-                    Parent Needs & National IDs{' '}
-                    <span className="font-mono-nums text-slate-500 dark:text-slate-400 font-medium">
-                      ({allParents.length})
-                    </span>
-                  </h3>
-                  {allParents.length === 0 ? (
-                    <p className="text-sm text-slate-500 dark:text-slate-400">No parent requests in database yet.</p>
-                  ) : (
-                    <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                      {allParents.map((req) => (
+              <div className="space-y-4">
+                <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={appSearch}
+                      onChange={(e) => setAppSearch(e.target.value)}
+                      placeholder="Search parents, students, tutors, subjects, village..."
+                      className="w-full pl-9 pr-3 py-2 text-xs bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'pending_review', label: `Pending (${pendingReviewsCount})` },
+                        { id: 'active', label: 'Verified / Open' },
+                        { id: 'closed', label: 'Closed / Rejected' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setAppStatusFilter(opt.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          appStatusFilter === opt.id
+                            ? 'bg-[#1D4ED8] text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {/* Parent Applications */}
+                  <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
+                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                      Parent Needs & National IDs{' '}
+                      <span className="font-mono-nums text-slate-500 dark:text-slate-400 font-medium">
+                        ({filteredParents.length})
+                      </span>
+                    </h3>
+                    {filteredParents.length === 0 ? (
+                      <p className="text-sm text-slate-500 dark:text-slate-400">No matching parent requests.</p>
+                    ) : (
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                        {filteredParents.map((req) => (
                         <div key={req.id} className="py-4 first:pt-0 last:pb-0 space-y-3">
                           <div className="flex items-start justify-between gap-3">
                             <div>
@@ -1084,21 +1446,34 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
-                              disabled={!req.hasNationalId || actionBusyId === req.id}
+                              disabled={!perms.canVerifyParents || !req.hasNationalId || actionBusyId === req.id}
                               onClick={() => verifyAndOpenParent(req, true)}
                               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] disabled:opacity-40 transition-colors"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               <span>Verify ID & Open</span>
                             </button>
+                            {perms.canAssignTutors && (req.status === 'open' || req.status === 'matched') && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReplacementParentId(req.id);
+                                  setActiveTab('assign');
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 rounded-xl hover:bg-blue-100 transition-colors"
+                              >
+                                <ClipboardList className="w-3.5 h-3.5" />
+                                <span>Assign Tutor</span>
+                              </button>
+                            )}
                             <button
                               type="button"
-                              disabled={actionBusyId === req.id}
+                              disabled={!perms.canVerifyParents || actionBusyId === req.id}
                               onClick={() => verifyAndOpenParent(req, false)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 transition-colors"
                             >
                               <XCircle className="w-3.5 h-3.5" />
                               <span>Close</span>
@@ -1115,14 +1490,14 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                   <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
                     Tutor Applications, CVs & National IDs{' '}
                     <span className="font-mono-nums text-slate-500 dark:text-slate-400 font-medium">
-                      ({allTutors.length})
+                      ({filteredTutors.length})
                     </span>
                   </h3>
-                  {allTutors.length === 0 ? (
-                    <p className="text-sm text-slate-500 dark:text-slate-400">No tutor applications in database yet.</p>
+                  {filteredTutors.length === 0 ? (
+                    <p className="text-sm text-slate-500 dark:text-slate-400">No matching tutor applications.</p>
                   ) : (
                     <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                      {allTutors.map((tut) => (
+                      {filteredTutors.map((tut) => (
                         <div key={tut.id} className="py-4 first:pt-0 last:pb-0 space-y-3">
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex items-start gap-3 min-w-0">
@@ -1258,7 +1633,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                           <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
-                              disabled={!tut.hasNationalId || !tut.hasCv || actionBusyId === tut.id}
+                              disabled={!perms.canVerifyTeachers || !tut.hasNationalId || !tut.hasCv || actionBusyId === tut.id}
                               onClick={() => verifyAndApproveTutor(tut, true)}
                               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-xl hover:bg-[#1E40AF] disabled:opacity-40 transition-colors"
                             >
@@ -1267,9 +1642,9 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                             </button>
                             <button
                               type="button"
-                              disabled={actionBusyId === tut.id}
+                              disabled={!perms.canVerifyTeachers || actionBusyId === tut.id}
                               onClick={() => verifyAndApproveTutor(tut, false)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 transition-colors"
                             >
                               <XCircle className="w-3.5 h-3.5" />
                               <span>{t.rejectBtn}</span>
@@ -1290,6 +1665,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                       ))}
                     </div>
                   )}
+                </div>
                 </div>
               </div>
             ) : activeTab === 'matches' ? (
@@ -1380,8 +1756,25 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                         >
                           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800/80 pb-4">
                             <div>
-                              <h4 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
-                                {match.parentDisplayName} ({match.studentName}) ↔ {match.tutorDisplayName}
+                              <h4 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-2">
+                                <span>{match.parentDisplayName} ({match.studentName}) ↔ {match.tutorDisplayName}</span>
+                                <span className="font-mono-nums text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                                  {getEffectiveAssignmentRef(match)}
+                                </span>
+                                {(() => {
+                                  const method = getEffectiveTutoringMethod(match);
+                                  return (
+                                    <span
+                                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                        method === 'online'
+                                          ? 'bg-sky-50 dark:bg-sky-950/45 text-sky-800 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+                                          : 'bg-indigo-50 dark:bg-indigo-950/45 text-indigo-800 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                                      }`}
+                                    >
+                                      {method === 'online' ? 'Online · Exempt' : 'Home Tutoring'}
+                                    </span>
+                                  );
+                                })()}
                               </h4>
                               <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
                                 {formatGradeLabel(match.gradeLevel, lang)} · {match.village} ·{' '}
@@ -1390,7 +1783,79 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                                 </span>{' '}
                                 · Status: <span className="font-semibold text-slate-900 dark:text-slate-100">{match.status}</span>
                               </p>
-                              <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                              {match.teacherResponse === 'accepted' && (
+                                <p className="inline-flex items-center gap-1 mt-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg px-2.5 py-0.5">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>Teacher confirmed assignment</span>
+                                </p>
+                              )}
+                              {match.teacherResponse === 'declined_requested' && (
+                                <div className="mt-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/45 border border-rose-200 dark:border-rose-800 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900 dark:text-rose-200">
+                                  <span>
+                                    <strong>Teacher Decline Requested:</strong>{' '}
+                                    {match.teacherResponseNote || 'No reason provided.'}
+                                  </span>
+                                  {perms.canAssignTutors && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setReplacementParentId(match.parentRequestId);
+                                        setActiveTab('assign');
+                                      }}
+                                      className="px-2.5 py-1 rounded-lg bg-[#1D4ED8] text-white text-[11px] font-semibold hover:bg-[#1E40AF] shrink-0"
+                                    >
+                                      Assign Replacement →
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                              <div className="flex flex-wrap items-center gap-2 mt-2">
+                                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                                  <span>Workflow:</span>
+                                  <select
+                                    value={match.workflowStatus || 'request_submitted'}
+                                    onChange={async (e) => {
+                                      const nextWf = e.target.value as AssignmentWorkflowStatus;
+                                      await updateDoc(doc(db, 'matchAgreements', match.id), {
+                                        workflowStatus: nextWf,
+                                        updatedAt: serverTimestamp(),
+                                      });
+                                      if (user) {
+                                        await writeAuditLog(db, {
+                                          actorUid: user.uid,
+                                          actorEmail: user.email || '',
+                                          actorRole: effectiveRole,
+                                          action: 'workflow_updated',
+                                          targetType: 'assignment',
+                                          targetId: match.id,
+                                          summary: `Changed workflow for ${getEffectiveAssignmentRef(match)} to ${WORKFLOW_STATUS_META[nextWf].label}.`,
+                                        });
+                                      }
+                                      onRefresh();
+                                    }}
+                                    className="px-2 py-1 text-[11px] font-semibold bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-200"
+                                  >
+                                    {WORKFLOW_STATUS_LIST.map((wf) => (
+                                      <option key={wf} value={wf}>
+                                        {WORKFLOW_STATUS_META[wf].label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                {getEffectiveTutoringMethod(match) === 'home' && (() => {
+                                  const pRec = allReceipts.find((r) => r.matchId === match.id && r.payerRole === 'parent');
+                                  const tRec = allReceipts.find((r) => r.matchId === match.id && r.payerRole === 'teacher');
+                                  return (
+                                    <>
+                                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${pRec ? RECEIPT_STATUS_META[pRec.status].badgeClass : match.parentOfflineFeePaid ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800' : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'}`}>
+                                        Parent 10%: {pRec ? RECEIPT_STATUS_META[pRec.status].label : match.parentOfflineFeePaid ? 'Approved' : 'Required'}
+                                      </span>
+                                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${tRec ? RECEIPT_STATUS_META[tRec.status].badgeClass : match.tutorOfflineFeePaid ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800' : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'}`}>
+                                        Teacher 10%: {tRec ? RECEIPT_STATUS_META[tRec.status].label : match.tutorOfflineFeePaid ? 'Approved' : 'Required'}
+                                      </span>
+                                    </>
+                                  );
+                                })()}
                                 {match.promoCode && (
                                   <span className="text-[11px] font-mono-nums font-semibold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/45 text-[#1D4ED8] dark:text-blue-400 border border-blue-200 dark:border-blue-800/80">
                                     {match.promoCode}
@@ -1630,6 +2095,67 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
               </div>
             ) : null}
 
+            {activeTab === 'assign' && user && (
+              <AdminAssignTutorPanel
+                user={user}
+                adminRole={effectiveRole}
+                canAssign={perms.canAssignTutors}
+                allParents={allParents}
+                allTutors={allTutors}
+                settings={agencySettings}
+                evaluations={teacherEvaluations}
+                initialParentRequestId={replacementParentId}
+                onAssigned={onRefresh}
+                onEvaluationSaved={onRefresh}
+              />
+            )}
+
+            {activeTab === 'receipts' && user && (
+              <ReceiptVerificationPanel
+                user={user}
+                adminRole={effectiveRole}
+                canVerify={perms.canVerifyPayments}
+                receipts={allReceipts}
+                matches={allMatches}
+                agencySettings={agencySettings}
+                onOpenSettings={isSuperAdmin ? () => setActiveTab('settings') : undefined}
+                onRefresh={onRefresh}
+              />
+            )}
+
+            {activeTab === 'complaints' && user && (
+              <ComplaintsPanel
+                user={user}
+                mode="admin"
+                adminRole={effectiveRole}
+                canManage={perms.canManageComplaints}
+                complaints={allComplaints}
+                complaintNotes={complaintNotes}
+                myMatches={allMatches}
+                onRequestReplacement={(parentRequestId) => {
+                  setReplacementParentId(parentRequestId);
+                  setActiveTab('assign');
+                }}
+                onRefresh={onRefresh}
+              />
+            )}
+
+            {activeTab === 'audit' && perms.canViewAuditLogs && (
+              <AuditLogPanel logs={auditLogs} />
+            )}
+
+            {activeTab === 'settings' && isSuperAdmin && user && (
+              <AgencySettingsPanel
+                user={user}
+                isSuperAdmin={isSuperAdmin}
+                settings={agencySettings}
+                onSaved={(next) => {
+                  onSettingsSaved?.(next);
+                  onRefresh();
+                }}
+              />
+            )}
+
             {activeTab === 'courses' && (
               <AdminCoursesManager
                 lang={lang}
@@ -1640,152 +2166,15 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
             )}
 
             {activeTab === 'analytics' && (
-              <div className="space-y-6">
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5">
-                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Logged Tutoring Hours</div>
-                    <div className="font-mono-nums text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1">
-                      {totalLoggedHours} hrs
-                    </div>
-                  </div>
-                  <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5">
-                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Coordinator Revenue</div>
-                    <div className="font-mono-nums text-2xl font-bold text-[#1D4ED8] dark:text-blue-400 mt-1">
-                      {totalCollectedOffline.toLocaleString()} ETB
-                    </div>
-                  </div>
-                  <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5">
-                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Pending Payment Refs</div>
-                    <div className="font-mono-nums text-2xl font-bold text-amber-700 dark:text-amber-400 mt-1">
-                      {allMatches.filter((m) => m.paymentStatus === 'submitted').length}
-                    </div>
-                  </div>
-                  <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-5">
-                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Promo-Tagged Matches</div>
-                    <div className="font-mono-nums text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1">
-                      {allMatches.filter((m) => Boolean(m.promoCode)).length}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
-                      <BarChart3 className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400" />
-                      <span>Monthly Exports (CSV)</span>
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={exportMatchesCsv}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1D4ED8] rounded-lg hover:bg-[#1E40AF]"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{t.exportCsvBtn}: Matches</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={exportSessionsCsv}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{t.exportCsvBtn}: Sessions</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={exportTutorsCsv}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{t.exportCsvBtn}: Tutors</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-2">
-                    <div className="space-y-2.5">
-                      <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                        Matches by Month
-                      </h4>
-                      {matchesByMonth.length === 0 ? (
-                        <p className="text-xs text-slate-500 dark:text-slate-400">No matches yet.</p>
-                      ) : (
-                        matchesByMonth.map(([month, count]) => {
-                          const max = Math.max(...matchesByMonth.map(([, c]) => c), 1);
-                          return (
-                            <div key={month} className="space-y-1">
-                              <div className="flex justify-between text-xs">
-                                <span className="font-mono-nums text-slate-700 dark:text-slate-300">{month}</span>
-                                <span className="font-mono-nums font-bold text-slate-900 dark:text-slate-100">{count}</span>
-                              </div>
-                              <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                                <div
-                                  className="h-full bg-[#1D4ED8] rounded-full"
-                                  style={{ width: `${Math.round((count / max) * 100)}%` }}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-
-                    <div className="space-y-2.5">
-                      <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                        Top Requested Subjects
-                      </h4>
-                      {topSubjects.length === 0 ? (
-                        <p className="text-xs text-slate-500 dark:text-slate-400">No parent requests yet.</p>
-                      ) : (
-                        topSubjects.map(([subj, count]) => {
-                          const max = Math.max(...topSubjects.map(([, c]) => c), 1);
-                          return (
-                            <div key={subj} className="space-y-1">
-                              <div className="flex justify-between text-xs">
-                                <span className="text-slate-700 dark:text-slate-300 truncate pr-2">{subj}</span>
-                                <span className="font-mono-nums font-bold text-slate-900 dark:text-slate-100">{count}</span>
-                              </div>
-                              <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                                <div
-                                  className="h-full bg-amber-500 rounded-full"
-                                  style={{ width: `${Math.round((count / max) * 100)}%` }}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-
-                    <div className="space-y-2.5">
-                      <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
-                        Top Requested Grades
-                      </h4>
-                      {topGrades.length === 0 ? (
-                        <p className="text-xs text-slate-500 dark:text-slate-400">No parent requests yet.</p>
-                      ) : (
-                        topGrades.map(([grade, count]) => {
-                          const max = Math.max(...topGrades.map(([, c]) => c), 1);
-                          return (
-                            <div key={grade} className="space-y-1">
-                              <div className="flex justify-between text-xs">
-                                <span className="text-slate-700 dark:text-slate-300">{formatGradeLabel(grade, lang)}</span>
-                                <span className="font-mono-nums font-bold text-slate-900 dark:text-slate-100">{count}</span>
-                              </div>
-                              <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                                <div
-                                  className="h-full bg-slate-800 rounded-full"
-                                  style={{ width: `${Math.round((count / max) * 100)}%` }}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <FinancialAnalyticsPanel
+                allMatches={allMatches}
+                allReceipts={allReceipts}
+                allSessionLogs={allSessionLogs}
+                allTutors={allTutors}
+                allParents={allParents}
+                lang={lang}
+                exportCsvLabel={t.exportCsvBtn}
+              />
             )}
 
             {activeTab === 'promos' && (
@@ -2055,7 +2444,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
 
                   <form
                     onSubmit={handleAddAdmin}
-                    className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800/80"
+                    className="grid grid-cols-1 sm:grid-cols-5 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800/80"
                   >
                     <input
                       type="text"
@@ -2080,6 +2469,18 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                       placeholder="Full name (optional)"
                       className={`${adminInputClass} text-xs`}
                     />
+                    <select
+                      value={newAdminRole}
+                      onChange={(e) => setNewAdminRole(e.target.value as AdminRole)}
+                      aria-label="Administrator role"
+                      className={`${adminInputClass} text-xs`}
+                    >
+                      {ADMIN_ROLE_LIST.filter((r) => r !== 'super_admin').map((role) => (
+                        <option key={role} value={role}>
+                          {ADMIN_ROLE_META[role].label}
+                        </option>
+                      ))}
+                    </select>
                     <button
                       type="submit"
                       disabled={actionBusyId === 'add_admin'}
@@ -2143,7 +2544,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                               <div className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                                 <span>{member.displayName || member.email}</span>
                                 <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/50 text-[#1D4ED8] dark:text-blue-300">
-                                  {member.role || 'admin'}
+                                  {ADMIN_ROLE_META[member.role || 'admin']?.label || member.role || 'admin'}
                                 </span>
                               </div>
                               <div className="text-[11px] font-mono-nums text-slate-500 dark:text-slate-400 mt-0.5 truncate">

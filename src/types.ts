@@ -395,6 +395,9 @@ export interface ParentRequest {
   hasNationalId: boolean;
   nationalIdVerified: boolean;
   status: 'pending_review' | 'open' | 'matched' | 'closed';
+  tutoringMethod?: 'home' | 'online';
+  subCity?: string;
+  expectedDuration?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
   isSample?: boolean;
@@ -433,11 +436,20 @@ export interface TutorProfile {
   qualification?: string;
 }
 
+export type AdminRole =
+  | 'super_admin'
+  | 'operations_admin'
+  | 'teacher_admin'
+  | 'parent_support_admin'
+  | 'finance_admin'
+  | 'monitoring_admin'
+  | 'admin';
+
 export interface AdminMember {
   uid: string;
   email: string;
   displayName?: string;
-  role?: 'super_admin' | 'admin';
+  role?: AdminRole;
   addedByEmail?: string;
   createdAt?: unknown;
 }
@@ -499,8 +511,188 @@ export interface MatchAgreement {
   classDays?: string[];
   classTime?: string;
   classScheduleNote?: string;
+  assignmentRef?: string;
+  tutoringMethod?: 'home' | 'online';
+  workflowStatus?: AssignmentWorkflowStatus;
+  parentCommissionEtb?: number;
+  teacherCommissionEtb?: number;
+  commissionRefHours?: number;
+  commissionPercentParent?: number;
+  commissionPercentTeacher?: number;
+  commissionExemptReason?: string;
+  teacherResponse?: 'pending' | 'accepted' | 'declined_requested';
+  teacherResponseNote?: string;
+  replacedFromTutorId?: string;
+  historyNote?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export type AssignmentWorkflowStatus =
+  | 'request_submitted'
+  | 'under_review'
+  | 'teacher_matching'
+  | 'teacher_selected'
+  | 'tutor_assigned'
+  | 'payment_pending'
+  | 'payment_verification'
+  | 'awaiting_final_confirmation'
+  | 'active'
+  | 'on_hold'
+  | 'teacher_replacement_requested'
+  | 'completed'
+  | 'cancelled';
+
+export type ReceiptStatus =
+  | 'payment_required'
+  | 'receipt_uploaded'
+  | 'pending_verification'
+  | 'approved'
+  | 'rejected'
+  | 'resubmission_required';
+
+export interface AgencySettings {
+  id: string;
+  telebirrAccountName: string;
+  telebirrPhone: string;
+  paymentInstructions: string;
+  referenceInstructions: string;
+  commissionEnabled: boolean;
+  parentCommissionPercent: number;
+  teacherCommissionPercent: number;
+  referenceHours: number;
+  homeOnly: boolean;
+  firstMonthOnly: boolean;
+  updatedByUid: string;
+  updatedByEmail: string;
+  updatedAt?: unknown;
+}
+
+export interface PaymentReceipt {
+  id: string;
+  matchId: string;
+  assignmentRef: string;
+  payerUid: string;
+  payerRole: 'parent' | 'teacher';
+  payerName: string;
+  counterpartyName: string;
+  expectedAmountEtb: number;
+  amountPaidEtb: number;
+  agreedHourlyRate: number;
+  referenceHours: number;
+  commissionPercent: number;
+  transactionRef: string;
+  transactionRefKey: string;
+  transactionDate: string;
+  paymentDescription: string;
+  receiptFileName: string;
+  receiptMimeType: string;
+  receiptDataUrl: string;
+  status: ReceiptStatus;
+  adminNote: string;
+  rejectionReason: string;
+  verifiedByUid: string;
+  verifiedByEmail: string;
+  verifiedAtIso: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type NotificationCategory =
+  | 'registration'
+  | 'application'
+  | 'assignment'
+  | 'payment_required'
+  | 'receipt'
+  | 'schedule'
+  | 'replacement'
+  | 'complaint'
+  | 'system';
+
+export interface AgencyNotification {
+  id: string;
+  recipientUid: string;
+  title: string;
+  message: string;
+  category: NotificationCategory;
+  relatedId: string;
+  read: boolean;
+  createdByUid: string;
+  createdAt?: unknown;
+}
+
+export type ComplaintStatus =
+  | 'open'
+  | 'submitted'
+  | 'under_review'
+  | 'under_investigation'
+  | 'awaiting_response'
+  | 'resolved'
+  | 'rejected'
+  | 'closed';
+
+export type ComplaintCategory =
+  | 'tutor_replacement'
+  | 'attendance'
+  | 'teaching_quality'
+  | 'parent_issue'
+  | 'assignment_change'
+  | 'payment'
+  | 'behavior_safety'
+  | 'schedule'
+  | 'other';
+
+export interface AgencyComplaint {
+  id: string;
+  ownerId: string;
+  reporterName: string;
+  reporterRole: 'parent' | 'tutor';
+  matchId: string;
+  assignmentRef: string;
+  category: ComplaintCategory;
+  subject: string;
+  details: string;
+  status: ComplaintStatus;
+  adminResponse: string;
+  handledByUid: string;
+  handledByEmail: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorUid: string;
+  actorEmail: string;
+  actorRole: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  summary: string;
+  previousValue?: string;
+  newValue?: string;
+  createdAt?: unknown;
+}
+
+export interface TeacherEvaluation {
+  id: string;
+  tutorId: string;
+  cvQualityScore: number;
+  adminComment: string;
+  recommended: boolean;
+  evaluatedByUid: string;
+  evaluatedByEmail: string;
+  updatedAt?: unknown;
+}
+
+export interface ComplaintNote {
+  id: string;
+  complaintId: string;
+  authorUid: string;
+  authorEmail: string;
+  authorRole: string;
+  note: string;
+  createdAt?: unknown;
 }
 
 export type ChatSenderRole = 'parent' | 'tutor' | 'admin';
@@ -703,6 +895,144 @@ export interface ExamPlan {
   tasks: ExamStudyTask[];
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export type AiProviderId = 'gemini' | 'openai';
+export type AiTutorMode = 'question' | 'explain' | 'practice' | 'feedback';
+
+export interface LearningSettings {
+  id: string;
+  enabledProviders: AiProviderId[];
+  defaultProvider: AiProviderId;
+  geminiModel: string;
+  openAiModel: string;
+  dailyAiLimitPerStudent: number;
+  managedGrades: string[];
+  managedSubjects: string[];
+  retentionDays?: number;
+  freeDailyAssessments?: number;
+  premiumDailyAssessments?: number;
+  premiumPriceEtb?: number;
+  tutorRecommendBelowScore?: number;
+  updatedByUid: string;
+  updatedByEmail: string;
+  updatedAt?: unknown;
+}
+
+export type ExternalPlatformCategory = 'ai' | 'video' | 'learning';
+export type LearningAccessTier = 'free' | 'premium';
+export type PerformanceBand =
+  | 'none'
+  | 'Excellent'
+  | 'Very Good'
+  | 'Good'
+  | 'Needs More Practice';
+
+export interface ExternalPlatform {
+  id: string;
+  ownerId: string;
+  name: string;
+  url: string;
+  lessonUrl?: string;
+  description: string;
+  category: ExternalPlatformCategory;
+  subjects: string[];
+  grades: string[];
+  tier: LearningAccessTier;
+  logoKey?: string;
+  approved: boolean;
+  recommended: boolean;
+  disabled: boolean;
+  orderIndex: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface BrokerSession {
+  id: string;
+  ownerId: string;
+  userEmail: string;
+  platformId: string;
+  platformName: string;
+  gradeLevel: string;
+  subject: string;
+  topic: string;
+  language: Language;
+  startedAtIso: string;
+  returnedAtIso: string;
+  estimatedMinutes: number;
+  assessmentScore: number;
+  correctCount: number;
+  totalQuestions: number;
+  performanceBand: PerformanceBand;
+  understandingSummary: string;
+  weakAreas: string[];
+  status: 'in_progress' | 'returned' | 'completed';
+  dateKey: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ReusableQuestion {
+  id: string;
+  ownerId: string;
+  gradeLevel: string;
+  subject: string;
+  topic: string;
+  language: Language;
+  question: string;
+  options: [string, string, string, string];
+  correctIndex: number;
+  explanation: string;
+  skillTag: string;
+  approved: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface VideoLesson {
+  id: string;
+  ownerId: string;
+  title: string;
+  description: string;
+  gradeLevel: string;
+  subject: string;
+  topic: string;
+  language: Language;
+  youtubeUrl: string;
+  youtubeId: string;
+  durationLabel?: string;
+  channelName?: string;
+  thumbnailUrl?: string;
+  approved: boolean;
+  orderIndex: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface StudentVideoProgress {
+  id: string;
+  ownerId: string;
+  completedVideoIds: string[];
+  lastVideoId: string;
+  lastVideoTitle: string;
+  totalCompleted: number;
+  updatedAt?: unknown;
+}
+
+export interface AiUsageLog {
+  id: string;
+  userId: string;
+  userEmail: string;
+  provider: AiProviderId;
+  model: string;
+  mode: AiTutorMode;
+  gradeLevel: string;
+  subject: string;
+  language: Language;
+  durationMs: number;
+  dateKey: string;
+  createdAt?: unknown;
 }
 
 export const SAMPLE_TUTOR: TutorProfile = {

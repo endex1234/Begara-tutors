@@ -27,6 +27,7 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
   onGoTutorForm,
 }) => {
   const [selectedBand, setSelectedBand] = useState<BandId>('kg');
+  const [tutoringMode, setTutoringMode] = useState<'home' | 'online'>('home');
   const [hourlyRate, setHourlyRate] = useState<number>(425);
   const [daysPerWeek, setDaysPerWeek] = useState<number>(3);
   const [hoursPerSession, setHoursPerSession] = useState<number>(1.5);
@@ -51,6 +52,9 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
   const monthlyHours = weeklyHours * 4 + examExtraHours;
   const estimatedMonthlyEtb = Math.round(monthlyHours * hourlyRate * siblingMultiplier);
   const estimatedSemesterEtb = estimatedMonthlyEtb * 4;
+  const reference12HourSalaryEtb = Math.round(hourlyRate * 12);
+  const parentOneTimeCommissionEtb = tutoringMode === 'home' ? Math.round(reference12HourSalaryEtb * 0.1) : 0;
+  const teacherOneTimeCommissionEtb = tutoringMode === 'home' ? Math.round(reference12HourSalaryEtb * 0.1) : 0;
   const suggestedTier =
     hourlyRate < 425
       ? 'Starter / University Tutor'
@@ -97,8 +101,8 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
     },
     {
       num: '03.',
-      title: 'Transparent Offline Settlement · ግልጽ ከሲስተም ውጭ ክፍያ',
-      desc: 'Agree on your exact hourly rate upfront. No online card fees or hidden platform deductions.',
+      title: 'Clear First-Month-Only Commission · ግልጽ አንድ ጊዜ ብቻ ክፍያ',
+      desc: 'Home-to-home matches carry a one-time 10% commission on the 12-hour salary (verified manually via Telebirr). Online tutoring is 0%.',
     },
   ];
 
@@ -352,12 +356,65 @@ export const TuitionPlannerSection: React.FC<TuitionPlannerSectionProps> = ({
                 </div>
               </div>
 
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-3.5 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">
+                    Agency Commission (First Month Only)
+                  </span>
+                  <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-900">
+                    <button
+                      type="button"
+                      onClick={() => setTutoringMode('home')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition ${
+                        tutoringMode === 'home'
+                          ? 'bg-[#1D4ED8] text-white'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      Home-to-Home
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTutoringMode('online')}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition ${
+                        tutoringMode === 'online'
+                          ? 'bg-[#1D4ED8] text-white'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      Online (0%)
+                    </button>
+                  </div>
+                </div>
+                {tutoringMode === 'home' ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] sm:text-xs">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      12-hr base: <strong className="font-mono-nums text-slate-900 dark:text-white">{reference12HourSalaryEtb.toLocaleString()} ETB</strong>
+                    </span>
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Parent 10%: <strong className="font-mono-nums text-[#1D4ED8] dark:text-blue-400">{parentOneTimeCommissionEtb.toLocaleString()} ETB</strong>
+                    </span>
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Teacher 10%: <strong className="font-mono-nums text-[#1D4ED8] dark:text-blue-400">{teacherOneTimeCommissionEtb.toLocaleString()} ETB</strong>
+                    </span>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-emerald-700 dark:text-emerald-400 pt-1">
+                    Online 1-to-1 tutoring is completely exempt from agency commission (0 ETB).
+                  </p>
+                )}
+              </div>
+
               <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-slate-500 dark:text-slate-400">Suggested Tier:</span>
                 <span className="font-semibold text-[#1D4ED8] dark:text-blue-400">{suggestedTier}</span>
               </div>
 
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{t.plannerOfflineNote}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                {tutoringMode === 'home'
+                  ? 'Paid manually to our Telebirr account with screenshot verification after tutor assignment. No commission is charged after Month 1.'
+                  : t.plannerOfflineNote}
+              </p>
 
               <div className="flex flex-wrap items-center gap-3">
                 <button

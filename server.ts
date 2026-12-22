@@ -1075,6 +1075,660 @@ async function createApp() {
     res.json({ ok: true, targetUid, kind });
   });
 
+  // ===== ONLINE LEARNING: MULTI-PROVIDER AI TUTOR (GEMINI + OPENAI) & YOUTUBE API =====
+  const ALLOWED_GEMINI_MODELS = new Set([
+    'gemini-helium',
+    'gemini-3.5-flash-lite',
+  ]);
+  const ALLOWED_OPENAI_MODELS = new Set([
+    'gpt-4o-mini',
+    'gpt-4o',
+    'gpt-4.1-mini',
+    'gpt-4.1-nano',
+  ]);
+  const aiTutorInFlightUids = new Set<string>();
+
+  function extractServerYouTubeId(raw: string): string | null {
+    const trimmed = raw.trim();
+    if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) return trimmed;
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return null;
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+      const v = parsed.searchParams.get('v');
+      if (v && /^[a-zA-Z0-9_-]{6,20}$/.test(v)) return v;
+      const m = parsed.pathname.match(/^\/(?:embed|shorts|live)\/([a-zA-Z0-9_-]{6,20})/);
+      if (m) return m[1];
+    }
+    if (host === 'youtu.be') {
+      const id = parsed.pathname.replace(/^\//, '').split('/')[0];
+      if (/^[a-zA-Z0-9_-]{6,20}$/.test(id)) return id;
+    }
+    return null;
+  }
+
+  function formatIsoDuration(iso: string): string {
+    const match = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/i);
+    if (!match) return '';
+    const h = Number(match[1] || 0);
+    const m = Number(match[2] || 0);
+    const s = Number(match[3] || 0);
+    if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  async function verifyBearerUser(req: Request, res: Response): Promise<{ uid: string; email: string } | null> {
+    const authHeader =
+      typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+    const idToken = authHeader.startsWith('Bearer ')
+      ? authHeader.slice('Bearer '.length).trim()
+      : '';
+    if (!idToken) {
+      res.status(401).json({ error: 'Please sign in with Google to use this feature.' });
+      return null;
+    }
+    const adminApp = getFirebaseAdminApp();
+    if (!adminApp) {
+      res.status(503).json({ error: 'Authentication verification is unavailable on server.' });
+      return null;
+    }
+    try {
+      const decoded = await getAdminAuth(adminApp).verifyIdToken(idToken);
+      if (!decoded?.uid) {
+        res.status(401).json({ error: 'Invalid sign-in session. Please sign in again.' });
+        return null;
+      }
+      return { uid: decoded.uid, email: (decoded.email || '').toLowerCase() };
+    } catch {
+      res.status(401).json({ error: 'Your sign-in session expired. Please sign in again.' });
+      return null;
+    }
+  }
+
+  app.get('/api/learning/providers', (_req: Request, res: Response) => {
+    res.json({
+      gemini: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      openai: Boolean(process.env.OPENAI_API_KEY?.trim()),
+      youtube: Boolean(process.env.YOUTUBE_API_KEY?.trim()),
+      defaultGeminiModel: 'gemini-helium',
+      defaultOpenAiModel: 'gpt-4o-mini',
+    });
+  });
+
+  app.post('/api/learning/ai-tutor', async (req: Request, res: Response) => {
+    const caller = await verifyBearerUser(req, res);
+    if (!caller) return;
+
+    if (aiTutorInFlightUids.has(caller.uid)) {
+      res.status(429).json({
+        error: 'Your previous AI Tutor request is still running. Please wait a moment.',
+      });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const rawProvider = sanitizeString(body?.provider, 16).toLowerCase();
+    const provider: 'gemini' | 'openai' = rawProvider === 'openai' ? 'openai' : 'gemini';
+
+    const rawMode = sanitizeString(body?.mode, 20).toLowerCase();
+    const mode: 'question' | 'explain' | 'practice' | 'feedback' =
+      rawMode === 'explain' || rawMode === 'practice' || rawMode === 'feedback'
+        ? rawMode
+        : 'question';
+
+    const rawLang = sanitizeString(body?.language, 8).toLowerCase();
+    const language: 'en' | 'am' | 'om' | 'ti' =
+      rawLang === 'am' || rawLang === 'om' || rawLang === 'ti' ? rawLang : 'en';
+
+    const gradeLevel = sanitizeString(body?.gradeLevel, 24) || 'Grade 8';
+    const subject = sanitizeString(body?.subject, 60) || 'Mathematics';
+    const topic = sanitizeString(body?.topic, 120);
+    const message = sanitizeString(body?.message, 2500);
+    const studentAnswer = sanitizeString(body?.studentAnswer, 2000);
+    const requestedModel = sanitizeString(body?.model, 64);
+
+    if (!message && mode !== 'practice') {
+      res.status(400).json({ error: 'Please type a question or topic for the AI Tutor.' });
+      return;
+    }
+    if (mode === 'feedback' && !studentAnswer) {
+      res.status(400).json({ error: 'Please enter your answer attempt so the AI Tutor can give feedback.' });
+      return;
+    }
+
+    const rawHistory = Array.isArray(body?.history) ? body.history.slice(-8) : [];
+    const history: HistoryTurn[] = rawHistory
+      .filter((h): h is Record<string, unknown> => typeof h === 'object' && h !== null)
+      .map((h) => ({
+        role: (h.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+        text: sanitizeString(h.text, 1200),
+      }))
+      .filter((h) => h.text.length > 0);
+
+    const langLabels: Record<'en' | 'am' | 'om' | 'ti', string> = {
+      en: 'English',
+      am: 'Amharic (አማርኛ)',
+      om: 'Afaan Oromo (Oromiffa)',
+      ti: 'Tigrigna (ትግርኛ)',
+    };
+
+    const modeGuidance: Record<typeof mode, string> = {
+      question:
+        'Give a clear, friendly, accurate answer tailored to the student grade. End with a short 1-sentence check question or takeaway.',
+      explain:
+        'Teach step-by-step using clean numbered steps: 1) Core Concept in plain language, 2) Key Rule/Formula, 3) Full Worked Steps, 4) Common Mistake to Avoid, 5) Quick Self-Check.',
+      practice:
+        'Generate 5 grade-appropriate practice questions (3 multiple-choice A–D and 2 short problem-solving questions) aligned with the Ethiopian curriculum. Place a short "Answer Hints" section at the very bottom separated cleanly so the student can try first.',
+      feedback:
+        'Review the student question and their answer attempt carefully. Start with what they did well, clearly point out any error or missing step, show the corrected step-by-step solution, give an encouraging rating/score (e.g., 7/10 or Correct!), and suggest 1 next study step.',
+    };
+
+    const systemInstruction = [
+      `You are Birhan AI Tutor, an encouraging expert Ethiopian curriculum tutor for KG 1 through Grade 12.`,
+      `Grade: ${gradeLevel} | Subject: ${subject}${topic ? ` | Topic: ${topic}` : ''}.`,
+      `CRITICAL LANGUAGE RULE: Write your entire response in ${langLabels[language]}. Use accurate academic terminology suitable for ${gradeLevel} Ethiopian students.`,
+      `Mode instructions (${mode}): ${modeGuidance[mode]}`,
+      `Formatting: Use clear short paragraphs, numbered steps, and clean bullet lists. Never fabricate external URLs or textbook page numbers.`,
+    ].join('\n');
+
+    const userContent =
+      mode === 'feedback'
+        ? `Question / Problem:\n${message}\n\nStudent's Answer Attempt:\n${studentAnswer}\n\nPlease evaluate my answer and give constructive step-by-step feedback.`
+        : mode === 'practice'
+          ? message || `Generate 5 practice questions for ${gradeLevel} ${subject}${topic ? ` on "${topic}"` : ''}.`
+          : message;
+
+    const startTime = Date.now();
+    aiTutorInFlightUids.add(caller.uid);
+
+    try {
+      if (provider === 'openai') {
+        const openAiKey = process.env.OPENAI_API_KEY?.trim();
+        if (!openAiKey) {
+          res.status(503).json({
+            error:
+              'ChatGPT (OpenAI) is not configured on the server yet (missing OPENAI_API_KEY). Switch to Google Gemini or add OPENAI_API_KEY in server environment variables.',
+          });
+          return;
+        }
+        const model = ALLOWED_OPENAI_MODELS.has(requestedModel) ? requestedModel : 'gpt-4o-mini';
+        const messages = [
+          { role: 'system', content: systemInstruction },
+          ...history.map((turn) => ({ role: turn.role, content: turn.text })),
+          { role: 'user', content: userContent },
+        ];
+
+        const upstream = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${openAiKey}`,
+          },
+          body: JSON.stringify({
+            model,
+            messages,
+            temperature: mode === 'practice' ? 0.65 : 0.4,
+            max_tokens: 1400,
+          }),
+          signal: AbortSignal.timeout(45000),
+        });
+
+        const data = (await upstream.json().catch(() => ({}))) as {
+          choices?: Array<{ message?: { content?: string } }>;
+          error?: { message?: string };
+        };
+
+        if (!upstream.ok) {
+          const errMsg = data.error?.message || `OpenAI request failed (${upstream.status}).`;
+          res.status(upstream.status === 429 ? 429 : upstream.status === 401 ? 401 : 502).json({
+            error: errMsg,
+          });
+          return;
+        }
+
+        const reply = data.choices?.[0]?.message?.content?.trim();
+        if (!reply) {
+          res.status(502).json({ error: 'OpenAI returned an empty reply. Please try again.' });
+          return;
+        }
+        res.json({
+          reply,
+          provider: 'openai',
+          model,
+          durationMs: Date.now() - startTime,
+        });
+        return;
+      }
+
+      // Google Gemini via official @google/genai Interactions API
+      const geminiKey = process.env.GEMINI_API_KEY?.trim();
+      if (!geminiKey) {
+        res.status(503).json({
+          error:
+            'Google Gemini is not configured on the server yet (missing GEMINI_API_KEY). Add GEMINI_API_KEY in server environment variables.',
+        });
+        return;
+      }
+      const chosenModel = ALLOWED_GEMINI_MODELS.has(requestedModel)
+        ? requestedModel
+        : 'gemini-helium';
+
+      const ai = new GoogleGenAI({
+        apiKey: geminiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      const conversationBlock =
+        history.length > 0
+          ? `RECENT CONVERSATION:\n${history
+              .map((h) => `${h.role === 'user' ? 'Student' : 'Tutor'}: ${h.text}`)
+              .join('\n\n')}\n\n---\n\n`
+          : '';
+
+      const interaction = await ai.interactions.create({
+        model: chosenModel,
+        input: `${conversationBlock}${userContent}`,
+        system_instruction: systemInstruction,
+        ...(chosenModel === 'gemini-3.5-flash-lite'
+          ? { generation_config: { thinking_level: 'minimal' } }
+          : { generation_config: { thinking_level: 'low' } }),
+        stream: false,
+        store: false,
+      });
+
+      const reply = interaction.output_text?.trim();
+      if (!reply) {
+        res.status(502).json({ error: 'Gemini returned an empty reply. Please try again.' });
+        return;
+      }
+
+      res.json({
+        reply,
+        provider: 'gemini',
+        model: chosenModel,
+        durationMs: Date.now() - startTime,
+      });
+    } catch (err) {
+      const status = getHttpStatusFromError(err);
+      console.error(`AI Tutor (${provider}) error:`, err);
+      if (status === 429) {
+        res.status(429).json({
+          error: `${provider === 'openai' ? 'OpenAI' : 'Gemini'} is temporarily busy (rate limit). Please wait a moment and retry.`,
+        });
+      } else if (status === 503) {
+        res.status(503).json({
+          error: `${provider === 'openai' ? 'OpenAI' : 'Gemini'} is temporarily unavailable. Please try again shortly.`,
+        });
+      } else {
+        res.status(502).json({
+          error: err instanceof Error ? err.message : 'AI Tutor request failed.',
+        });
+      }
+    } finally {
+      aiTutorInFlightUids.delete(caller.uid);
+    }
+  });
+
+  const assessmentInFlightUids = new Set<string>();
+
+  interface GeneratedAssessmentItem {
+    question: string;
+    options: [string, string, string, string];
+    correctIndex: number;
+    explanation: string;
+    skillTag: string;
+  }
+
+  function parseAssessmentJson(rawText: string, maxCount: number): GeneratedAssessmentItem[] {
+    const cleaned = rawText
+      .replace(/^\s*```(?:json)?\s*/i, '')
+      .replace(/\s*```\s*$/i, '')
+      .trim();
+    const startIdx = cleaned.indexOf('[');
+    const endIdx = cleaned.lastIndexOf(']');
+    if (startIdx === -1 || endIdx <= startIdx) return [];
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(cleaned.slice(startIdx, endIdx + 1));
+    } catch {
+      return [];
+    }
+    if (!Array.isArray(parsed)) return [];
+    const results: GeneratedAssessmentItem[] = [];
+    for (const item of parsed) {
+      if (results.length >= maxCount) break;
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const question = sanitizeString(obj.question, 380);
+      const rawOpts = Array.isArray(obj.options) ? obj.options : [];
+      if (question.length < 5 || rawOpts.length !== 4) continue;
+      const opts = rawOpts.map((o) => sanitizeString(o, 190));
+      if (opts.some((o) => o.length === 0)) continue;
+      const rawCorrect = Number(obj.correctIndex);
+      const correctIndex = Number.isInteger(rawCorrect) && rawCorrect >= 0 && rawCorrect <= 3 ? rawCorrect : 0;
+      results.push({
+        question,
+        options: [opts[0], opts[1], opts[2], opts[3]],
+        correctIndex,
+        explanation: sanitizeString(obj.explanation, 380),
+        skillTag: sanitizeString(obj.skillTag, 55) || 'Core Concept',
+      });
+    }
+    return results;
+  }
+
+  app.post('/api/learning/generate-assessment', async (req: Request, res: Response) => {
+    const caller = await verifyBearerUser(req, res);
+    if (!caller) return;
+
+    if (assessmentInFlightUids.has(caller.uid)) {
+      res.status(429).json({
+        error: 'An assessment is already being generated. Please wait a moment.',
+      });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const rawLang = sanitizeString(body?.language, 8).toLowerCase();
+    const language: 'en' | 'am' | 'om' | 'ti' =
+      rawLang === 'am' || rawLang === 'om' || rawLang === 'ti' ? rawLang : 'en';
+    const gradeLevel = sanitizeString(body?.gradeLevel, 24) || 'Grade 8';
+    const subject = sanitizeString(body?.subject, 60) || 'Mathematics';
+    const topic = sanitizeString(body?.topic, 120) || subject;
+    const requestedCount = Number(body?.count);
+    const count = Number.isFinite(requestedCount)
+      ? Math.max(5, Math.min(10, Math.round(requestedCount)))
+      : 5;
+    const preferredProvider =
+      sanitizeString(body?.provider, 16).toLowerCase() === 'openai' ? 'openai' : 'gemini';
+    const requestedModel = sanitizeString(body?.model, 64);
+
+    const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
+    const hasOpenAi = Boolean(process.env.OPENAI_API_KEY?.trim());
+    if (!hasGemini && !hasOpenAi) {
+      res.status(503).json({
+        error:
+          'No AI provider is configured on the server yet. Add reusable questions in Admin Question Bank or configure GEMINI_API_KEY / OPENAI_API_KEY.',
+      });
+      return;
+    }
+
+    const provider: 'gemini' | 'openai' =
+      preferredProvider === 'openai'
+        ? hasOpenAi
+          ? 'openai'
+          : 'gemini'
+        : hasGemini
+          ? 'gemini'
+          : 'openai';
+
+    const langLabels: Record<'en' | 'am' | 'om' | 'ti', string> = {
+      en: 'English',
+      am: 'Amharic (አማርኛ)',
+      om: 'Afaan Oromo (Oromiffa)',
+      ti: 'Tigrigna (ትግርኛ)',
+    };
+
+    const systemInstruction = [
+      'You are an Ethiopian curriculum assessment author for KG 1 through Grade 12.',
+      `Write all questions, options, explanations, and skill tags in ${langLabels[language]}.`,
+      'Return ONLY a valid JSON array with no prose or markdown fences.',
+      'Each item must have exact keys: "question" (string), "options" (array of exactly 4 distinct choice strings), "correctIndex" (integer 0 to 3), "explanation" (short clear 1-sentence reason), "skillTag" (2-4 word concept label).',
+    ].join('\n');
+
+    const prompt = `Create ${count} age-appropriate multiple-choice questions to check student understanding after studying:\nGrade: ${gradeLevel}\nSubject: ${subject}\nTopic: ${topic}\nTest genuine comprehension and problem solving across varied sub-skills of the topic.`;
+
+    const startTime = Date.now();
+    assessmentInFlightUids.add(caller.uid);
+
+    try {
+      let rawText = '';
+      let usedModel = '';
+
+      if (provider === 'openai') {
+        const openAiKey = process.env.OPENAI_API_KEY!.trim();
+        usedModel = ALLOWED_OPENAI_MODELS.has(requestedModel) ? requestedModel : 'gpt-4o-mini';
+        const upstream = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${openAiKey}`,
+          },
+          body: JSON.stringify({
+            model: usedModel,
+            messages: [
+              { role: 'system', content: systemInstruction },
+              { role: 'user', content: prompt },
+            ],
+            temperature: 0.4,
+            max_tokens: 2200,
+          }),
+          signal: AbortSignal.timeout(45000),
+        });
+        const data = (await upstream.json().catch(() => ({}))) as {
+          choices?: Array<{ message?: { content?: string } }>;
+          error?: { message?: string };
+        };
+        if (!upstream.ok) {
+          res.status(upstream.status === 429 ? 429 : 502).json({
+            error: data.error?.message || `OpenAI request failed (${upstream.status}).`,
+          });
+          return;
+        }
+        rawText = data.choices?.[0]?.message?.content?.trim() || '';
+      } else {
+        const geminiKey = process.env.GEMINI_API_KEY!.trim();
+        usedModel = ALLOWED_GEMINI_MODELS.has(requestedModel) ? requestedModel : 'gemini-helium';
+        const ai = new GoogleGenAI({
+          apiKey: geminiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        });
+        const interaction = await ai.interactions.create({
+          model: usedModel,
+          input: prompt,
+          system_instruction: systemInstruction,
+          generation_config: {
+            thinking_level: usedModel === 'gemini-3.5-flash-lite' ? 'minimal' : 'low',
+          },
+          stream: false,
+          store: false,
+        });
+        rawText = interaction.output_text?.trim() || '';
+      }
+
+      const questions = parseAssessmentJson(rawText, count);
+      if (questions.length < 3) {
+        res.status(502).json({
+          error: 'Could not format valid assessment questions. Please try again.',
+        });
+        return;
+      }
+
+      res.json({
+        questions,
+        provider,
+        model: usedModel,
+        durationMs: Date.now() - startTime,
+      });
+    } catch (err) {
+      const status = getHttpStatusFromError(err);
+      console.error(`Assessment generation (${provider}) error:`, err);
+      res.status(status === 429 ? 429 : status === 503 ? 503 : 502).json({
+        error:
+          status === 429
+            ? 'AI provider is temporarily busy. Please wait a moment and retry.'
+            : err instanceof Error
+              ? err.message
+              : 'Assessment generation failed.',
+      });
+    } finally {
+      assessmentInFlightUids.delete(caller.uid);
+    }
+  });
+
+  app.post('/api/learning/youtube-meta', async (req: Request, res: Response) => {
+    const caller = await verifyBearerUser(req, res);
+    if (!caller) return;
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const rawUrl = sanitizeString(body?.url, 300);
+    const youtubeId = extractServerYouTubeId(rawUrl);
+    if (!youtubeId) {
+      res.status(400).json({ error: 'Please paste a valid YouTube video URL (youtube.com or youtu.be).' });
+      return;
+    }
+
+    const canonicalUrl = `https://www.youtube.com/watch?v=${youtubeId}`;
+    const ytKey = process.env.YOUTUBE_API_KEY?.trim();
+
+    if (ytKey) {
+      try {
+        const apiUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&id=${encodeURIComponent(
+          youtubeId
+        )}&key=${encodeURIComponent(ytKey)}`;
+        const upstream = await fetch(apiUrl, { signal: AbortSignal.timeout(8000) });
+        if (upstream.ok) {
+          const json = (await upstream.json()) as {
+            items?: Array<{
+              snippet?: {
+                title?: string;
+                description?: string;
+                channelTitle?: string;
+                thumbnails?: { high?: { url?: string }; medium?: { url?: string }; default?: { url?: string } };
+              };
+              contentDetails?: { duration?: string };
+            }>;
+          };
+          const item = json.items?.[0];
+          if (item?.snippet) {
+            res.json({
+              youtubeId,
+              youtubeUrl: canonicalUrl,
+              title: sanitizeString(item.snippet.title, 160),
+              description: sanitizeString(item.snippet.description, 550),
+              channelName: sanitizeString(item.snippet.channelTitle, 120),
+              thumbnailUrl:
+                item.snippet.thumbnails?.high?.url ||
+                item.snippet.thumbnails?.medium?.url ||
+                `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`,
+              durationLabel: item.contentDetails?.duration
+                ? formatIsoDuration(item.contentDetails.duration)
+                : '',
+              source: 'youtube_data_api',
+            });
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn('YouTube Data API lookup failed, falling back to oEmbed:', err);
+      }
+    }
+
+    // Key-free public YouTube oEmbed fallback for instant title/channel/thumbnail fill
+    try {
+      const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(canonicalUrl)}&format=json`;
+      const upstream = await fetch(oembedUrl, { signal: AbortSignal.timeout(7000) });
+      if (!upstream.ok) {
+        res.status(404).json({
+          error: 'Could not read video details from YouTube. Make sure the video is public and embeddable.',
+        });
+        return;
+      }
+      const data = (await upstream.json()) as {
+        title?: string;
+        author_name?: string;
+        thumbnail_url?: string;
+      };
+      res.json({
+        youtubeId,
+        youtubeUrl: canonicalUrl,
+        title: sanitizeString(data.title, 160),
+        description: '',
+        channelName: sanitizeString(data.author_name, 120),
+        thumbnailUrl:
+          sanitizeString(data.thumbnail_url, 300) ||
+          `https://i.ytimg.com/vi/${youtubeId}/hqdefault.jpg`,
+        durationLabel: '',
+        source: 'youtube_oembed',
+      });
+    } catch {
+      res.status(502).json({
+        error: 'Could not reach YouTube right now. You can still enter the title and save the link manually.',
+      });
+    }
+  });
+
+  app.post('/api/learning/youtube-search', async (req: Request, res: Response) => {
+    const caller = await verifyBearerUser(req, res);
+    if (!caller) return;
+
+    const ytKey = process.env.YOUTUBE_API_KEY?.trim();
+    if (!ytKey) {
+      res.status(503).json({
+        error:
+          'YouTube search requires YOUTUBE_API_KEY on the server. You can still paste any YouTube URL above to add & auto-fill videos.',
+      });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const q = sanitizeString(body?.query, 120);
+    if (q.length < 2) {
+      res.status(400).json({ error: 'Enter at least 2 characters to search YouTube.' });
+      return;
+    }
+
+    try {
+      const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&safeSearch=strict&maxResults=8&q=${encodeURIComponent(
+        q
+      )}&key=${encodeURIComponent(ytKey)}`;
+      const upstream = await fetch(url, { signal: AbortSignal.timeout(9000) });
+      const data = (await upstream.json().catch(() => ({}))) as {
+        items?: Array<{
+          id?: { videoId?: string };
+          snippet?: {
+            title?: string;
+            description?: string;
+            channelTitle?: string;
+            thumbnails?: { medium?: { url?: string }; default?: { url?: string } };
+          };
+        }>;
+        error?: { message?: string };
+      };
+      if (!upstream.ok) {
+        res.status(upstream.status === 403 ? 403 : 502).json({
+          error: data.error?.message || 'YouTube search request failed.',
+        });
+        return;
+      }
+      const results = (data.items || [])
+        .map((item) => {
+          const vid = item.id?.videoId || '';
+          if (!/^[a-zA-Z0-9_-]{6,20}$/.test(vid)) return null;
+          return {
+            youtubeId: vid,
+            youtubeUrl: `https://www.youtube.com/watch?v=${vid}`,
+            title: sanitizeString(item.snippet?.title, 160),
+            description: sanitizeString(item.snippet?.description, 320),
+            channelName: sanitizeString(item.snippet?.channelTitle, 120),
+            thumbnailUrl:
+              item.snippet?.thumbnails?.medium?.url ||
+              item.snippet?.thumbnails?.default?.url ||
+              `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+      res.json({ results });
+    } catch {
+      res.status(502).json({ error: 'Could not reach YouTube Data API right now.' });
+    }
+  });
+
   const httpServer = http.createServer(app);
 
   if (process.env.NODE_ENV !== 'production') {

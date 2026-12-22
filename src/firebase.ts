@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, type UserCredential } from 'firebase/auth';
 import { doc, getDocFromServer, initializeFirestore } from 'firebase/firestore';
 import defaultFirebaseConfig from '../firebase-applet-config.json';
 
@@ -18,7 +18,10 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 export const db = initializeFirestore(
   app,
-  { experimentalAutoDetectLongPolling: true },
+  {
+    experimentalForceLongPolling: true,
+    ignoreUndefinedProperties: true,
+  },
   firebaseConfig.firestoreDatabaseId
 );
 export const auth = getAuth(app);
@@ -78,18 +81,50 @@ export function handleFirestoreError(
 }
 
 export async function testConnection(): Promise<boolean> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    return true;
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
+  if (!firebaseConfig.projectId || !firebaseConfig.apiKey || !firebaseConfig.firestoreDatabaseId) {
+    console.error('Please check your Firebase configuration.');
     return false;
   }
+  const ref = doc(db, 'test', 'connection');
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await getDocFromServer(ref);
+      return true;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+      // A permission-denied or not-found error still proves Firestore responded online.
+      if (msg.includes('permission') || msg.includes('not-found') || msg.includes('not found')) {
+        return true;
+      }
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        continue;
+      }
+      if (msg.includes('the client is offline') || msg.includes('offline')) {
+        console.warn('Firestore connection check timed out; retrying in the background as connectivity recovers.');
+      }
+      return false;
+    }
+  }
+  return false;
 }
 
-export async function signInWithGoogle() {
+const BENIGN_SIGN_IN_CODES = new Set([
+  'auth/popup-closed-by-user',
+  'auth/cancelled-popup-request',
+]);
+
+export function getAuthErrorCode(error: unknown): string {
+  return typeof error === 'object' && error !== null && 'code' in error
+    ? String((error as { code?: unknown }).code || '')
+    : '';
+}
+
+export function isBenignSignInError(error: unknown): boolean {
+  return BENIGN_SIGN_IN_CODES.has(getAuthErrorCode(error));
+}
+
+export async function signInWithGoogle(): Promise<UserCredential> {
   return signInWithPopup(auth, googleProvider);
 }
 

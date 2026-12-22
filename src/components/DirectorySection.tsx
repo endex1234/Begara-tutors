@@ -73,6 +73,7 @@ interface DirectorySectionProps {
   onRequestTrialWithTutor?: (tutor: TutorProfile) => void;
   onProposeWithParent: (request: ParentRequest) => void;
   onOpenSafetyChat?: (prefillMessage: string) => void;
+  externalFilter?: { subject?: string; city?: string; nonce: number } | null;
 }
 
 type GradeBand = 'all' | 'kg' | 'g1_4' | 'g5_8' | 'g9_12';
@@ -103,6 +104,7 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
   onRequestTrialWithTutor,
   onProposeWithParent,
   onOpenSafetyChat,
+  externalFilter,
 }) => {
   const [gradeBand, setGradeBand] = useState<GradeBand>('all');
   const [gradeFilter, setGradeFilter] = useState<string>('all');
@@ -113,6 +115,32 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
   const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [maxRateFilter, setMaxRateFilter] = useState<string>('');
   const [sortMode, setSortMode] = useState<SortMode>('recommended');
+
+  useEffect(() => {
+    if (!externalFilter) return;
+    if (externalFilter.subject) {
+      const exactSubj = SUBJECT_OPTIONS.find(
+        (s) => s.toLowerCase() === externalFilter.subject!.trim().toLowerCase()
+      );
+      if (exactSubj) {
+        setSubjectFilter(exactSubj);
+      } else {
+        setSubjectFilter('all');
+        setVillageQuery(externalFilter.subject.trim());
+      }
+    }
+    if (externalFilter.city) {
+      const exactCity = ETHIOPIAN_CITIES.find(
+        (c) => c.toLowerCase() === externalFilter.city!.trim().toLowerCase()
+      );
+      if (exactCity && exactCity !== 'Other') {
+        setCityFilter(exactCity);
+      } else {
+        setCityFilter('all');
+        setVillageQuery(externalFilter.city.trim());
+      }
+    }
+  }, [externalFilter]);
   const [savedOnly, setSavedOnly] = useState<boolean>(false);
   const [showMap, setShowMap] = useState<boolean>(false);
   const [showLeaderboard, setShowLeaderboard] = useState<boolean>(false);
@@ -991,22 +1019,14 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
                       </div>
 
                       {(() => {
-                        const fit = fitByTutorId.get(tutor.id);
                         const lb = leaderboardById.get(tutor.id);
+                        const topBadges = lb?.badges.slice(0, 2) ?? [];
                         const hasDemo = isSafeHttpsUrl(tutor.demoVideoUrl);
                         const hasSample = Boolean(tutor.handwritingSampleDataUrl);
+                        if (topBadges.length === 0 && !hasDemo && !hasSample) return null;
                         return (
                           <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px]">
-                            {fit && (
-                              <span
-                                title={fit.reasons.join(' · ')}
-                                className="inline-flex items-center gap-1 rounded border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 px-1.5 py-0.5 font-bold text-[#1D4ED8] dark:text-blue-300"
-                              >
-                                <Sparkles className="h-2.5 w-2.5" />
-                                {fit.score}% fit
-                              </span>
-                            )}
-                            {lb?.badges.slice(0, 2).map((b) => (
+                            {topBadges.map((b) => (
                               <span
                                 key={b}
                                 className={`inline-flex items-center rounded border px-1.5 py-0.5 font-semibold ${BADGE_META[b].className}`}

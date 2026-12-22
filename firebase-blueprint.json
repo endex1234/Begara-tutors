@@ -21,6 +21,9 @@
         "hasNationalId": { "type": "boolean" },
         "nationalIdVerified": { "type": "boolean" },
         "status": { "type": "string", "enum": ["pending_review", "open", "matched", "closed"] },
+        "tutoringMethod": { "type": "string", "enum": ["home", "online"] },
+        "subCity": { "type": "string", "maxLength": 80 },
+        "expectedDuration": { "type": "string", "maxLength": 80 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -224,6 +227,27 @@
           "maxLength": 240,
           "description": "Optional schedule instructions or room note"
         },
+        "assignmentRef": { "type": "string", "maxLength": 32 },
+        "tutoringMethod": { "type": "string", "enum": ["home", "online"] },
+        "workflowStatus": {
+          "type": "string",
+          "enum": [
+            "request_submitted", "under_review", "teacher_matching", "teacher_selected",
+            "tutor_assigned", "payment_pending", "payment_verification",
+            "awaiting_final_confirmation", "active", "on_hold",
+            "teacher_replacement_requested", "completed", "cancelled"
+          ]
+        },
+        "parentCommissionEtb": { "type": "number" },
+        "teacherCommissionEtb": { "type": "number" },
+        "commissionRefHours": { "type": "number" },
+        "commissionPercentParent": { "type": "number" },
+        "commissionPercentTeacher": { "type": "number" },
+        "commissionExemptReason": { "type": "string", "maxLength": 200 },
+        "teacherResponse": { "type": "string", "enum": ["pending", "accepted", "declined_requested"] },
+        "teacherResponseNote": { "type": "string", "maxLength": 240 },
+        "replacedFromTutorId": { "type": "string", "maxLength": 128 },
+        "historyNote": { "type": "string", "maxLength": 400 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -261,7 +285,13 @@
       "properties": {
         "email": { "type": "string", "maxLength": 120 },
         "displayName": { "type": "string", "maxLength": 100 },
-        "role": { "type": "string", "enum": ["super_admin", "admin"] },
+        "role": {
+          "type": "string",
+          "enum": [
+            "super_admin", "operations_admin", "teacher_admin",
+            "parent_support_admin", "finance_admin", "monitoring_admin", "admin"
+          ]
+        },
         "addedByEmail": { "type": "string", "maxLength": 120 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
@@ -657,6 +687,392 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AgencySettings": {
+      "title": "AgencySettings",
+      "description": "Super-admin configurable Telebirr payment destination and home-to-home first-month commission policy.",
+      "type": "object",
+      "properties": {
+        "telebirrAccountName": { "type": "string", "maxLength": 120 },
+        "telebirrPhone": { "type": "string", "maxLength": 30 },
+        "paymentInstructions": { "type": "string", "maxLength": 800 },
+        "referenceInstructions": { "type": "string", "maxLength": 400 },
+        "commissionEnabled": { "type": "boolean" },
+        "parentCommissionPercent": { "type": "number" },
+        "teacherCommissionPercent": { "type": "number" },
+        "referenceHours": { "type": "number" },
+        "homeOnly": { "type": "boolean" },
+        "firstMonthOnly": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "telebirrAccountName",
+        "telebirrPhone",
+        "paymentInstructions",
+        "referenceInstructions",
+        "commissionEnabled",
+        "parentCommissionPercent",
+        "teacherCommissionPercent",
+        "referenceHours",
+        "homeOnly",
+        "firstMonthOnly",
+        "updatedByUid",
+        "updatedByEmail",
+        "updatedAt"
+      ]
+    },
+    "PaymentReceipt": {
+      "title": "PaymentReceipt",
+      "description": "Independent Telebirr payment receipt record per party (parent or teacher) per home-tutoring assignment.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignmentRef": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "payerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "payerRole": { "type": "string", "enum": ["parent", "teacher"] },
+        "payerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "counterpartyName": { "type": "string", "maxLength": 100 },
+        "expectedAmountEtb": { "type": "number" },
+        "amountPaidEtb": { "type": "number" },
+        "agreedHourlyRate": { "type": "number" },
+        "referenceHours": { "type": "number" },
+        "commissionPercent": { "type": "number" },
+        "transactionRef": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "transactionRefKey": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[A-Z0-9]+$" },
+        "transactionDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "paymentDescription": { "type": "string", "maxLength": 300 },
+        "receiptFileName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "receiptMimeType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "receiptDataUrl": { "type": "string", "minLength": 10, "maxLength": 260000 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "payment_required", "receipt_uploaded", "pending_verification",
+            "approved", "rejected", "resubmission_required"
+          ]
+        },
+        "adminNote": { "type": "string", "maxLength": 400 },
+        "rejectionReason": { "type": "string", "maxLength": 400 },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "verifiedByEmail": { "type": "string", "maxLength": 120 },
+        "verifiedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "matchId", "assignmentRef", "payerUid", "payerRole", "payerName",
+        "counterpartyName", "expectedAmountEtb", "amountPaidEtb", "agreedHourlyRate",
+        "referenceHours", "commissionPercent", "transactionRef", "transactionRefKey",
+        "transactionDate", "paymentDescription", "receiptFileName", "receiptMimeType",
+        "receiptDataUrl", "status", "adminNote", "rejectionReason",
+        "verifiedByUid", "verifiedByEmail", "verifiedAtIso", "createdAt", "updatedAt"
+      ]
+    },
+    "UsedTransactionRef": {
+      "title": "UsedTransactionRef",
+      "description": "Deduplication registry ensuring each Telebirr transaction reference can only be submitted once.",
+      "type": "object",
+      "properties": {
+        "payerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receiptId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["payerUid", "receiptId", "createdAt"]
+    },
+    "AgencyNotification": {
+      "title": "AgencyNotification",
+      "description": "Centralized in-app notification for parents, teachers, and admins.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "registration", "application", "assignment", "payment_required",
+            "receipt", "schedule", "replacement", "complaint", "system"
+          ]
+        },
+        "relatedId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "recipientUid", "title", "message", "category",
+        "relatedId", "read", "createdByUid", "createdAt"
+      ]
+    },
+    "AgencyComplaint": {
+      "title": "AgencyComplaint",
+      "description": "Parent or teacher complaint, issue report, or tutor replacement request reviewed by administrators.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "reporterRole": { "type": "string", "enum": ["parent", "tutor"] },
+        "matchId": { "type": "string", "maxLength": 128 },
+        "assignmentRef": { "type": "string", "maxLength": 32 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "tutor_replacement", "attendance", "teaching_quality", "parent_issue",
+            "assignment_change", "payment", "behavior_safety", "schedule", "other"
+          ]
+        },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "details": { "type": "string", "minLength": 10, "maxLength": 1500 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "open", "submitted", "under_review", "under_investigation",
+            "awaiting_response", "resolved", "rejected", "closed"
+          ]
+        },
+        "adminResponse": { "type": "string", "maxLength": 800 },
+        "handledByUid": { "type": "string", "maxLength": 128 },
+        "handledByEmail": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "reporterName", "reporterRole", "matchId", "assignmentRef",
+        "category", "subject", "details", "status", "adminResponse",
+        "handledByUid", "handledByEmail", "createdAt", "updatedAt"
+      ]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Immutable append-only log of administrator actions across the platform.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "actorRole": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "previousValue": { "type": "string", "maxLength": 400 },
+        "newValue": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "actorUid", "actorEmail", "actorRole", "action",
+        "targetType", "targetId", "summary", "createdAt"
+      ]
+    },
+    "TeacherEvaluation": {
+      "title": "TeacherEvaluation",
+      "description": "Admin-only persistent CV quality score, comments, and recommendation status per teacher.",
+      "type": "object",
+      "properties": {
+        "tutorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cvQualityScore": { "type": "number" },
+        "adminComment": { "type": "string", "maxLength": 600 },
+        "recommended": { "type": "boolean" },
+        "evaluatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "evaluatedByEmail": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "tutorId", "cvQualityScore", "adminComment", "recommended",
+        "evaluatedByUid", "evaluatedByEmail", "updatedAt"
+      ]
+    },
+    "ComplaintNote": {
+      "title": "ComplaintNote",
+      "description": "Private admin-only investigation notes attached to a complaint (never readable by parents or teachers).",
+      "type": "object",
+      "properties": {
+        "complaintId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorEmail": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorRole": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "note": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["complaintId", "authorUid", "authorEmail", "authorRole", "note", "createdAt"]
+    },
+    "LearningSettings": {
+      "title": "LearningSettings",
+      "description": "Singleton Online Learning configuration for active AI providers, safe model identifiers, daily AI limits, and managed grades/subjects (zero API keys stored here).",
+      "type": "object",
+      "properties": {
+        "enabledProviders": { "type": "array", "description": "Active AI providers: gemini and/or openai." },
+        "defaultProvider": { "type": "string", "enum": ["gemini", "openai"] },
+        "geminiModel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "openAiModel": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "dailyAiLimitPerStudent": { "type": "number" },
+        "managedGrades": { "type": "array", "description": "Active grade levels shown in Online Learning selectors." },
+        "managedSubjects": { "type": "array", "description": "Active subjects shown in Online Learning selectors." },
+        "retentionDays": { "type": "number", "description": "Optional retention period in days for student learning session records (7-365)." },
+        "freeDailyAssessments": { "type": "number", "description": "Optional daily assessment quota for free tier learners." },
+        "premiumDailyAssessments": { "type": "number", "description": "Optional daily assessment quota for premium learners." },
+        "premiumPriceEtb": { "type": "number", "description": "Optional monthly ETB fee for premium learning access." },
+        "tutorRecommendBelowScore": { "type": "number", "description": "Optional score threshold below which private tutoring is recommended." },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "enabledProviders", "defaultProvider", "geminiModel", "openAiModel",
+        "dailyAiLimitPerStudent", "managedGrades", "managedSubjects",
+        "updatedByUid", "updatedByEmail", "updatedAt"
+      ]
+    },
+    "VideoLesson": {
+      "title": "VideoLesson",
+      "description": "Admin-managed educational YouTube video lessons organized by grade, subject, topic, and language.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 600 },
+        "gradeLevel": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "language": { "type": "string", "enum": ["en", "am", "om", "ti"] },
+        "youtubeUrl": { "type": "string", "minLength": 10, "maxLength": 300 },
+        "youtubeId": { "type": "string", "minLength": 6, "maxLength": 20, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "durationLabel": { "type": "string", "maxLength": 30 },
+        "channelName": { "type": "string", "maxLength": 120 },
+        "thumbnailUrl": { "type": "string", "maxLength": 300 },
+        "approved": { "type": "boolean" },
+        "orderIndex": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "title", "description", "gradeLevel", "subject", "topic",
+        "language", "youtubeUrl", "youtubeId", "approved", "orderIndex",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "StudentVideoProgress": {
+      "title": "StudentVideoProgress",
+      "description": "Per-student completed YouTube video lesson IDs and resume metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "completedVideoIds": { "type": "array", "description": "Bounded list of completed video lesson IDs (max 200)." },
+        "lastVideoId": { "type": "string", "maxLength": 128 },
+        "lastVideoTitle": { "type": "string", "maxLength": 160 },
+        "totalCompleted": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "completedVideoIds", "lastVideoId", "lastVideoTitle", "totalCompleted", "updatedAt"]
+    },
+    "AiUsageLog": {
+      "title": "AiUsageLog",
+      "description": "Append-only usage record for the Online Learning AI Tutor (tracks provider, mode, language, grade, subject, and latency without storing sensitive personal text).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 120 },
+        "provider": { "type": "string", "enum": ["gemini", "openai"] },
+        "model": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "mode": { "type": "string", "enum": ["question", "explain", "practice", "feedback"] },
+        "gradeLevel": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "language": { "type": "string", "enum": ["en", "am", "om", "ti"] },
+        "durationMs": { "type": "number" },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "userEmail", "provider", "model", "mode",
+        "gradeLevel", "subject", "language", "durationMs", "dateKey", "createdAt"
+      ]
+    },
+    "ExternalPlatform": {
+      "title": "ExternalPlatform",
+      "description": "Curated external educational website link and metadata (broker model: stores only URLs and essential metadata, never external content or files).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "url": { "type": "string", "minLength": 10, "maxLength": 300 },
+        "lessonUrl": { "type": "string", "maxLength": 300 },
+        "description": { "type": "string", "minLength": 4, "maxLength": 400 },
+        "category": { "type": "string", "enum": ["ai", "video", "learning"] },
+        "subjects": { "type": "array", "description": "Assigned subjects (max 20)." },
+        "grades": { "type": "array", "description": "Assigned grades KG 1 to Grade 12 (max 20)." },
+        "tier": { "type": "string", "enum": ["free", "premium"] },
+        "logoKey": { "type": "string", "maxLength": 32 },
+        "approved": { "type": "boolean" },
+        "recommended": { "type": "boolean" },
+        "disabled": { "type": "boolean" },
+        "orderIndex": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "name", "url", "description", "category", "subjects", "grades",
+        "tier", "approved", "recommended", "disabled", "orderIndex", "createdAt", "updatedAt"
+      ]
+    },
+    "BrokerSession": {
+      "title": "BrokerSession",
+      "description": "Lightweight external learning session and topic evaluation summary (never stores AI conversations, videos, or external account credentials).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 120 },
+        "platformId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "platformName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "gradeLevel": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "language": { "type": "string", "enum": ["en", "am", "om", "ti"] },
+        "startedAtIso": { "type": "string", "maxLength": 40 },
+        "returnedAtIso": { "type": "string", "maxLength": 40 },
+        "estimatedMinutes": { "type": "number" },
+        "assessmentScore": { "type": "number" },
+        "correctCount": { "type": "number" },
+        "totalQuestions": { "type": "number" },
+        "performanceBand": { "type": "string", "enum": ["none", "Excellent", "Very Good", "Good", "Needs More Practice"] },
+        "understandingSummary": { "type": "string", "maxLength": 300 },
+        "weakAreas": { "type": "array", "description": "Up to 8 short skill tags needing more practice." },
+        "status": { "type": "string", "enum": ["in_progress", "returned", "completed"] },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "userEmail", "platformId", "platformName", "gradeLevel", "subject",
+        "topic", "language", "startedAtIso", "returnedAtIso", "estimatedMinutes",
+        "assessmentScore", "correctCount", "totalQuestions", "performanceBand",
+        "understandingSummary", "weakAreas", "status", "dateKey", "createdAt", "updatedAt"
+      ]
+    },
+    "ReusableQuestion": {
+      "title": "ReusableQuestion",
+      "description": "Administrator-approved reusable multiple-choice question bank for topic assessments (minimizes AI API costs).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gradeLevel": { "type": "string", "minLength": 2, "maxLength": 24 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "topic": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "language": { "type": "string", "enum": ["en", "am", "om", "ti"] },
+        "question": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "options": { "type": "array", "description": "Exactly 4 answer choices." },
+        "correctIndex": { "type": "number" },
+        "explanation": { "type": "string", "maxLength": 400 },
+        "skillTag": { "type": "string", "maxLength": 60 },
+        "approved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "gradeLevel", "subject", "topic", "language", "question",
+        "options", "correctIndex", "explanation", "skillTag", "approved",
+        "createdAt", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -743,6 +1159,66 @@
     "/examPlans/{userId}": {
       "schema": { "$ref": "#/entities/ExamPlan" },
       "description": "Per-student National Exam countdown target date, track, daily goal, and weekly study checklist."
+    },
+    "/agencySettings/{settingsId}": {
+      "schema": { "$ref": "#/entities/AgencySettings" },
+      "description": "Singleton Super Admin configuration for Telebirr destination and home-to-home first-month commission rules."
+    },
+    "/paymentReceipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/PaymentReceipt" },
+      "description": "Independent Telebirr payment receipts uploaded by parents and teachers for home tutoring assignments."
+    },
+    "/usedTransactionRefs/{refKey}": {
+      "schema": { "$ref": "#/entities/UsedTransactionRef" },
+      "description": "Unique Telebirr transaction reference lock table preventing duplicate submissions."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AgencyNotification" },
+      "description": "In-app notifications for assignments, payment requirements, receipt decisions, and complaints."
+    },
+    "/complaints/{complaintId}": {
+      "schema": { "$ref": "#/entities/AgencyComplaint" },
+      "description": "Parent and teacher complaints, issues, and tutor replacement requests."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Immutable append-only audit trail of administrator actions."
+    },
+    "/teacherEvaluations/{tutorId}": {
+      "schema": { "$ref": "#/entities/TeacherEvaluation" },
+      "description": "Admin-only teacher CV quality scores and evaluation comments."
+    },
+    "/complaintNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/ComplaintNote" },
+      "description": "Admin-only private investigation notes linked to complaints."
+    },
+    "/learningSettings/{settingsId}": {
+      "schema": { "$ref": "#/entities/LearningSettings" },
+      "description": "Singleton Online Learning settings (active AI providers, models, daily limit, subjects, and grades)."
+    },
+    "/videoLessons/{videoId}": {
+      "schema": { "$ref": "#/entities/VideoLesson" },
+      "description": "Admin-managed educational YouTube video lessons organized by grade, subject, and topic."
+    },
+    "/studentVideoProgress/{userId}": {
+      "schema": { "$ref": "#/entities/StudentVideoProgress" },
+      "description": "Per-student completed video lessons and continue-learning resume state."
+    },
+    "/aiUsageLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AiUsageLog" },
+      "description": "Append-only AI Tutor usage logs for admin monitoring."
+    },
+    "/externalPlatforms/{platformId}": {
+      "schema": { "$ref": "#/entities/ExternalPlatform" },
+      "description": "Admin-curated external educational platforms and specific lesson links."
+    },
+    "/brokerSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/BrokerSession" },
+      "description": "Storage-minimal external learning sessions and topic evaluation scores."
+    },
+    "/reusableQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/ReusableQuestion" },
+      "description": "Reusable admin-approved MCQ question bank used to save AI generation cost."
     }
   }
 }

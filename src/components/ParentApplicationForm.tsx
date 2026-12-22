@@ -53,6 +53,8 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
   const [placeChoice, setPlaceChoice] = useState('');
   const [city, setCity] = useState('Addis Ababa');
   const [customCity, setCustomCity] = useState('');
+  const [subCity, setSubCity] = useState('');
+  const [tutoringMethod, setTutoringMethod] = useState<'home' | 'online'>('home');
   const [budgetMin, setBudgetMin] = useState(150);
   const [budgetMax, setBudgetMax] = useState(350);
   const [scheduleNote, setScheduleNote] = useState('');
@@ -192,6 +194,10 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
       setErrorMsg('Please write your city or town name.');
       return;
     }
+    if (!subCity.trim()) {
+      setErrorMsg('Please enter your sub-city.');
+      return;
+    }
 
     const pendingSubjects = parseCommaEntries(customSubject);
     const finalSubjects = [...subjects];
@@ -228,7 +234,9 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
         gradeLevel,
         subjects: finalSubjects.slice(0, 8),
         village: village.trim().slice(0, 100),
+        subCity: subCity.trim().slice(0, 80),
         city: resolvedCity.slice(0, 60),
+        tutoringMethod,
         budgetMin: Math.max(50, Math.min(10000, Number(budgetMin) || 150)),
         budgetMax: Math.max(Number(budgetMin) || 150, Math.min(20000, Number(budgetMax) || 350)),
         scheduleNote: scheduleNote.trim().slice(0, 240),
@@ -663,6 +671,58 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
                     className={`${inputClass} font-mono-nums`}
                   />
                 </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Tutoring Method *
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTutoringMethod('home')}
+                    className={`px-3 py-2.5 text-xs font-semibold rounded-xl border transition-colors ${
+                      tutoringMethod === 'home'
+                        ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                        : 'bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-blue-300'
+                    }`}
+                  >
+                    Home-to-Home
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTutoringMethod('online')}
+                    className={`px-3 py-2.5 text-xs font-semibold rounded-xl border transition-colors ${
+                      tutoringMethod === 'online'
+                        ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
+                        : 'bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-blue-300'
+                    }`}
+                  >
+                    Online
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  {tutoringMethod === 'home'
+                    ? 'One-time first-month commission applies after admin assigns a tutor.'
+                    : 'Online tutoring is exempt from the home tutoring commission.'}
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  Sub-City *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={80}
+                  value={subCity}
+                  onChange={(e) => setSubCity(e.target.value)}
+                  placeholder="e.g., Nifas Silk-Lafto, Bole"
+                  className={inputClass}
+                />
               </div>
             </div>
 

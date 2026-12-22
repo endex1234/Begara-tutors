@@ -1,0 +1,330 @@
+import React, { useEffect, useState } from 'react';
+import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { AlertCircle, CheckCircle2, Info, Save, Settings2, ShieldCheck } from 'lucide-react';
+import type { User } from 'firebase/auth';
+import { db } from '../firebase';
+import type { AgencySettings } from '../types';
+import { calculateHomeCommission, DEFAULT_AGENCY_SETTINGS } from '../utils/commission';
+import { writeAuditLog } from '../utils/agencyActions';
+
+interface AgencySettingsPanelProps {
+  user: User;
+  isSuperAdmin: boolean;
+  settings: AgencySettings | null;
+  onSaved: (next: AgencySettings) => void;
+}
+
+export const AgencySettingsPanel: React.FC<AgencySettingsPanelProps> = ({
+  user,
+  isSuperAdmin,
+  settings,
+  onSaved,
+}) => {
+  const base = settings || DEFAULT_AGENCY_SETTINGS;
+  const [telebirrAccountName, setTelebirrAccountName] = useState(base.telebirrAccountName);
+  const [telebirrPhone, setTelebirrPhone] = useState(base.telebirrPhone);
+  const [paymentInstructions, setPaymentInstructions] = useState(base.paymentInstructions);
+  const [referenceInstructions, setReferenceInstructions] = useState(base.referenceInstructions);
+  const [commissionEnabled, setCommissionEnabled] = useState(base.commissionEnabled);
+  const [parentPercent, setParentPercent] = useState(base.parentCommissionPercent);
+  const [teacherPercent, setTeacherPercent] = useState(base.teacherCommissionPercent);
+  const [referenceHours, setReferenceHours] = useState(base.referenceHours);
+  const [sampleRate, setSampleRate] = useState(200);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    const s = settings || DEFAULT_AGENCY_SETTINGS;
+    setTelebirrAccountName(s.telebirrAccountName);
+    setTelebirrPhone(s.telebirrPhone);
+    setPaymentInstructions(s.paymentInstructions);
+    setReferenceInstructions(s.referenceInstructions);
+    setCommissionEnabled(s.commissionEnabled);
+    setParentPercent(s.parentCommissionPercent);
+    setTeacherPercent(s.teacherCommissionPercent);
+    setReferenceHours(s.referenceHours);
+  }, [settings]);
+
+  const preview = calculateHomeCommission({
+    agreedHourlyRate: sampleRate,
+    tutoringMethod: 'home',
+    settings: {
+      commissionEnabled,
+      parentCommissionPercent: parentPercent,
+      teacherCommissionPercent: teacherPercent,
+      referenceHours,
+    },
+  });
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSuperAdmin) return;
+    setMsg(null);
+    setSaving(true);
+    try {
+      const payload = {
+        telebirrAccountName: telebirrAccountName.trim().slice(0, 120),
+        telebirrPhone: telebirrPhone.trim().slice(0, 30),
+        paymentInstructions: paymentInstructions.trim().slice(0, 800),
+        referenceInstructions: referenceInstructions.trim().slice(0, 400),
+        commissionEnabled: Boolean(commissionEnabled),
+        parentCommissionPercent: Math.max(0, Math.min(50, Number(parentPercent) || 0)),
+        teacherCommissionPercent: Math.max(0, Math.min(50, Number(teacherPercent) || 0)),
+        referenceHours: Math.max(1, Math.min(200, Math.round(Number(referenceHours) || 12))),
+        homeOnly: true,
+        firstMonthOnly: true,
+        updatedByUid: user.uid,
+        updatedByEmail: (user.email || '').slice(0, 120),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(doc(db, 'agencySettings', 'config'), payload);
+      await writeAuditLog(db, {
+        actorUid: user.uid,
+        actorEmail: user.email || '',
+        actorRole: 'super_admin',
+        action: 'update_agency_settings',
+        targetType: 'agencySettings',
+        targetId: 'config',
+        summary: `Updated Telebirr (${payload.telebirrPhone || 'unset'}) & Home Commission policy (${payload.parentCommissionPercent}% parent / ${payload.teacherCommissionPercent}% teacher on ${payload.referenceHours} hrs).`,
+      });
+      onSaved({ id: 'config', ...payload });
+      setMsg({ type: 'ok', text: 'Agency Telebirr & commission policy saved live.' });
+    } catch (err) {
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Failed to save settings.' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const inputClass =
+    'w-full px-3.5 py-2 text-sm bg-[#F8FAFC] dark:bg-[#0B1120] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/20 focus:border-[#1D4ED8]';
+
+  return (
+    <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-6 space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div>
+          <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
+            <Settings2 className="w-5 h-5 text-[#1D4ED8] dark:text-blue-400" />
+            Telebirr Receipt &amp; Commission Policy Settings
+          </h3>
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
+            Configure your agency Telebirr phone number (for display only — no online payment integration) and first-month home-to-home commission rules. Online tutoring is strictly exempt.
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/45 border border-blue-200 dark:border-blue-800 text-[11px] font-bold text-[#1D4ED8] dark:text-blue-300">
+          <ShieldCheck className="w-3.5 h-3.5" />
+          Super Admin Only
+        </span>
+      </div>
+
+      {!isSuperAdmin ? (
+        <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200">
+          Only the Super Administrator can modify Telebirr payment accounts and commission policies.
+        </div>
+      ) : (
+        <form onSubmit={handleSave} className="space-y-6">
+          {/* Telebirr Account Settings */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Agency Telebirr Account Holder Name
+              </label>
+              <input
+                type="text"
+                maxLength={120}
+                value={telebirrAccountName}
+                onChange={(e) => setTelebirrAccountName(e.target.value)}
+                placeholder="e.g. Birhan Tutors / Owner Full Name"
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Agency Telebirr Phone Number
+              </label>
+              <input
+                type="tel"
+                maxLength={30}
+                value={telebirrPhone}
+                onChange={(e) => setTelebirrPhone(e.target.value)}
+                placeholder="e.g. 09XXXXXXXX"
+                className={`${inputClass} font-mono-nums`}
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Payment Instructions
+              </label>
+              <textarea
+                rows={2}
+                maxLength={800}
+                value={paymentInstructions}
+                onChange={(e) => setPaymentInstructions(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Payment Reference Instructions
+              </label>
+              <textarea
+                rows={2}
+                maxLength={400}
+                value={referenceInstructions}
+                onChange={(e) => setReferenceInstructions(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+          </div>
+
+          {/* Commission Rules */}
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
+            <div className="flex items-center justify-between gap-4 flex-wrap">
+              <div>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Home-to-Home First-Month Commission Rules
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  One-time payment for Month 1 only. Online tutoring is automatically exempt (0 ETB).
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={commissionEnabled}
+                  onChange={(e) => setCommissionEnabled(e.target.checked)}
+                  className="w-4 h-4 rounded text-[#1D4ED8]"
+                />
+                <span>Commission Enabled</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Parent Commission (%)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  step="0.5"
+                  value={parentPercent}
+                  onChange={(e) => setParentPercent(Number(e.target.value))}
+                  className={`${inputClass} font-mono-nums`}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Teacher Commission (%)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  step="0.5"
+                  value={teacherPercent}
+                  onChange={(e) => setTeacherPercent(Number(e.target.value))}
+                  className={`${inputClass} font-mono-nums`}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Reference Hours (Month 1)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={referenceHours}
+                  onChange={(e) => setReferenceHours(Number(e.target.value))}
+                  className={`${inputClass} font-mono-nums`}
+                />
+              </div>
+            </div>
+
+            {/* Live Calculation Preview */}
+            <div className="rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/25 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#1D4ED8] dark:text-blue-300">
+                  Live Commission Formula Preview
+                </span>
+                <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                  <span>Test Hourly Rate (ETB):</span>
+                  <input
+                    type="number"
+                    min={50}
+                    max={10000}
+                    value={sampleRate}
+                    onChange={(e) => setSampleRate(Number(e.target.value) || 0)}
+                    className="w-24 px-2 py-1 text-xs font-mono-nums rounded-lg bg-white dark:bg-[#111827] border border-blue-200 dark:border-blue-800 text-slate-900 dark:text-slate-100"
+                  />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-2.5 rounded-lg bg-white dark:bg-[#111827] border border-blue-100 dark:border-slate-800">
+                  <div className="text-slate-500 dark:text-slate-400">{referenceHours}-hr Base Salary</div>
+                  <div className="font-mono-nums text-sm font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                    {preview.baseSalaryEtb.toLocaleString()} ETB
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-white dark:bg-[#111827] border border-blue-100 dark:border-slate-800">
+                  <div className="text-slate-500 dark:text-slate-400">Parent Fee ({parentPercent}%)</div>
+                  <div className="font-mono-nums text-sm font-bold text-[#1D4ED8] dark:text-blue-400 mt-0.5">
+                    {preview.parentCommissionEtb.toLocaleString()} ETB
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-white dark:bg-[#111827] border border-blue-100 dark:border-slate-800">
+                  <div className="text-slate-500 dark:text-slate-400">Teacher Fee ({teacherPercent}%)</div>
+                  <div className="font-mono-nums text-sm font-bold text-[#1D4ED8] dark:text-blue-400 mt-0.5">
+                    {preview.teacherCommissionEtb.toLocaleString()} ETB
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-white dark:bg-[#111827] border border-blue-100 dark:border-slate-800">
+                  <div className="text-slate-500 dark:text-slate-400">Total Agency Fee</div>
+                  <div className="font-mono-nums text-sm font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                    {preview.totalCommissionEtb.toLocaleString()} ETB
+                  </div>
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                Online Tutoring Assignments: <strong>0 ETB (Exempt)</strong> · Recurring Month 2+ Commission: <strong>0 ETB (None)</strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B1120] p-4 flex items-start gap-2.5 text-[11px] text-slate-600 dark:text-slate-400">
+            <Info className="w-4 h-4 text-[#1D4ED8] shrink-0 mt-0.5" />
+            <div>
+              <strong>Receipt-Only Verification (No Payment Integration):</strong> Birhan Tutors does not process online payments or connect to a Telebirr payment gateway. Parents and teachers transfer the one-time first-month home tutoring fee directly via Telebirr to your phone number above and upload the receipt screenshot or PDF for manual administrator verification.
+            </div>
+          </div>
+
+          {msg && (
+            <div
+              className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+                msg.type === 'ok'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                  : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-200'
+              }`}
+            >
+              {msg.type === 'ok' ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
+              <span>{msg.text}</span>
+            </div>
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-semibold bg-[#1D4ED8] text-white hover:bg-[#1E40AF] disabled:opacity-50"
+            >
+              <Save className="w-4 h-4" />
+              <span>{saving ? 'Saving...' : 'Save Receipt & Commission Settings'}</span>
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+};

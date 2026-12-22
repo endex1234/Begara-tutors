@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, Bell, MapPin, MessageSquare, Phone, Send, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowRight, Bell, ExternalLink, MapPin, MessageSquare, Phone, Send, X } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import {
   auth,
   db,
+  getAuthErrorCode,
   handleFirestoreError,
   OperationType,
   signInWithGoogle,
@@ -20,15 +21,23 @@ import { TRANSLATIONS } from './i18n/translations';
 import {
   SAMPLE_BABY_STUDENT_REQUEST,
   SAMPLE_TUTOR,
+  type AdminRole,
+  type AgencyComplaint,
+  type AgencyNotification,
+  type AgencySettings,
+  type AuditLogEntry,
   type ChatTarget,
   type Language,
   type MatchAgreement,
   type ParentRequest,
+  type PaymentReceipt,
   type PromoCode,
   type SavedStudyItem,
   type SessionLog,
   type StudyGoal,
   type StudyMaterial,
+  type TeacherEvaluation,
+  type ComplaintNote,
   type TutorProfile,
   type TutorReview,
 } from './types';
@@ -38,7 +47,9 @@ import { HeroShowcase } from './components/HeroShowcase';
 import {
   HomeAboutSection,
   HomeContactSection,
+  HomeFaqSection,
   HomeServicesSection,
+  HomeTestimonialsSection,
 } from './components/HomeSections';
 import { DirectorySection } from './components/DirectorySection';
 import { TuitionPlannerSection } from './components/TuitionPlannerSection';
@@ -51,6 +62,8 @@ import { MatchProposalModal } from './components/MatchProposalModal';
 import { AssistantChatbot } from './components/AssistantChatbot';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { OnlineLearningPage } from './components/OnlineLearningPage';
+import { NotificationsDrawer } from './components/NotificationsDrawer';
+import { PolicyModal, type PolicyTab } from './components/PolicyModal';
 
 function BirhanTutorsApp() {
   const [lang, setLang] = useState<Language>(() => {
@@ -102,8 +115,30 @@ function BirhanTutorsApp() {
   const [studyGoal, setStudyGoal] = useState<StudyGoal | null>(null);
   const [activePromoCodes, setActivePromoCodes] = useState<PromoCode[]>([]);
   const [adminPromoCodes, setAdminPromoCodes] = useState<PromoCode[]>([]);
+  const [agencySettings, setAgencySettings] = useState<AgencySettings | null>(null);
+  const [myReceipts, setMyReceipts] = useState<PaymentReceipt[]>([]);
+  const [allReceipts, setAllReceipts] = useState<PaymentReceipt[]>([]);
+  const [myNotifications, setMyNotifications] = useState<AgencyNotification[]>([]);
+  const [myComplaints, setMyComplaints] = useState<AgencyComplaint[]>([]);
+  const [allComplaints, setAllComplaints] = useState<AgencyComplaint[]>([]);
+  const [complaintNotes, setComplaintNotes] = useState<ComplaintNote[]>([]);
+  const [teacherEvaluations, setTeacherEvaluations] = useState<TeacherEvaluation[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [policyTab, setPolicyTab] = useState<PolicyTab | null>(null);
+  const [directoryExternalFilter, setDirectoryExternalFilter] = useState<{
+    subject?: string;
+    city?: string;
+    nonce: number;
+  } | null>(null);
   const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
   const [dismissedAlerts, setDismissedAlerts] = useState(false);
+  const [signInNotice, setSignInNotice] = useState<{
+    message: string;
+    showOpenInNewTab?: boolean;
+  } | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const signInAttemptRef = useRef(0);
 
   const [loadingDirectory, setLoadingDirectory] = useState(true);
   const [studyMaterials, setStudyMaterials] = useState<StudyMaterial[]>([]);
@@ -116,7 +151,9 @@ function BirhanTutorsApp() {
   const t = TRANSLATIONS[lang];
 
   const [isAdmin, setIsAdmin] = useState(false);
-  const isSuperAdmin = Boolean(user?.emailVerified && user.email === 'nbrete2013@gmail.com');
+  const [adminRole, setAdminRole] = useState<AdminRole>('admin');
+  const normalizedUserEmail = (user?.email || '').trim().toLowerCase();
+  const isSuperAdmin = Boolean(user?.emailVerified && normalizedUserEmail === 'nbrete2013@gmail.com');
 
   const handleChangeLang = (nextLang: Language) => {
     setLang(nextLang);
@@ -128,6 +165,10 @@ function BirhanTutorsApp() {
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
+      if (firebaseUser) {
+        setSigningIn(false);
+        setSignInNotice(null);
+      }
     });
     return unsub;
   }, []);
@@ -135,22 +176,32 @@ function BirhanTutorsApp() {
   useEffect(() => {
     if (!authReady || !user || !user.emailVerified) {
       setIsAdmin(false);
+      setAdminRole('admin');
       return;
     }
-    if (user.email === 'nbrete2013@gmail.com') {
+    if ((user.email || '').trim().toLowerCase() === 'nbrete2013@gmail.com') {
       setIsAdmin(true);
+      setAdminRole('super_admin');
       return;
     }
     let cancelled = false;
     setIsAdmin(false);
+    setAdminRole('admin');
     getDoc(doc(db, 'admins', user.uid))
       .then((snap) => {
         if (!cancelled && auth.currentUser?.uid === user.uid) {
           setIsAdmin(snap.exists());
+          if (snap.exists()) {
+            const roleVal = snap.data()?.role as AdminRole | undefined;
+            setAdminRole(roleVal || 'admin');
+          }
         }
       })
       .catch(() => {
-        if (!cancelled) setIsAdmin(false);
+        if (!cancelled) {
+          setIsAdmin(false);
+          setAdminRole('admin');
+        }
       });
     return () => {
       cancelled = true;
@@ -243,6 +294,10 @@ function BirhanTutorsApp() {
       setSavedStudyItems([]);
       setStudyGoal(null);
       setActivePromoCodes([]);
+      setAgencySettings(null);
+      setMyReceipts([]);
+      setMyNotifications([]);
+      setMyComplaints([]);
       setUnreadMessagesCount(0);
       return;
     }
@@ -313,6 +368,28 @@ function BirhanTutorsApp() {
           )
         ),
         getDoc(doc(db, 'supportThreads', uid)),
+        getDoc(doc(db, 'agencySettings', 'config')),
+        getDocs(
+          query(
+            collection(db, 'paymentReceipts'),
+            where('payerUid', '==', uid),
+            limit(50)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'notifications'),
+            where('recipientUid', '==', uid),
+            limit(50)
+          )
+        ),
+        getDocs(
+          query(
+            collection(db, 'complaints'),
+            where('ownerId', '==', uid),
+            limit(50)
+          )
+        ),
       ]);
 
       // Ignore stale responses if the user signed out or switched accounts mid-request
@@ -329,6 +406,10 @@ function BirhanTutorsApp() {
         goalRes,
         promoRes,
         threadRes,
+        settingsRes,
+        myReceiptsRes,
+        myNotificationsRes,
+        myComplaintsRes,
       ] = results;
 
       const labeledFailures: Array<{ path: string; reason: unknown }> = [];
@@ -352,6 +433,10 @@ function BirhanTutorsApp() {
       const goalSnap = checkResult(goalRes, 'studyGoals', true);
       const promoSnap = checkResult(promoRes, 'promoCodes', true);
       const threadSnap = checkResult(threadRes, 'supportThreads', true);
+      const settingsSnap = checkResult(settingsRes, 'agencySettings', true);
+      const myReceiptsSnap = checkResult(myReceiptsRes, 'paymentReceipts', true);
+      const myNotificationsSnap = checkResult(myNotificationsRes, 'notifications', true);
+      const myComplaintsSnap = checkResult(myComplaintsRes, 'complaints', true);
 
       if (myParentsSnap) {
         setMyParentRequests(
@@ -424,6 +509,38 @@ function BirhanTutorsApp() {
         );
       }
 
+      if (settingsSnap && settingsSnap.exists()) {
+        setAgencySettings(settingsSnap.data() as AgencySettings);
+      }
+      if (myReceiptsSnap) {
+        setMyReceipts(
+          myReceiptsSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<PaymentReceipt, 'id'>),
+          }))
+        );
+      }
+      if (myNotificationsSnap) {
+        const list = myNotificationsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<AgencyNotification, 'id'>),
+        }));
+        list.sort((a, b) => {
+          const am = (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+          const bm = (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+          return bm - am;
+        });
+        setMyNotifications(list);
+      }
+      if (myComplaintsSnap) {
+        setMyComplaints(
+          myComplaintsSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<AgencyComplaint, 'id'>),
+          }))
+        );
+      }
+
       if (!isAdmin && threadSnap && threadSnap.exists()) {
         const lastRole = threadSnap.data()?.lastSenderRole;
         const lastSeenKey = `birhan_last_msg_seen_${uid}`;
@@ -453,6 +570,11 @@ function BirhanTutorsApp() {
       setAdminMatches([]);
       setAdminSessionLogs([]);
       setAdminPromoCodes([]);
+      setAllReceipts([]);
+      setAllComplaints([]);
+      setComplaintNotes([]);
+      setTeacherEvaluations([]);
+      setAuditLogs([]);
       return;
     }
 
@@ -469,6 +591,11 @@ function BirhanTutorsApp() {
         allLogsSnap,
         allPromosSnap,
         threadsSnap,
+        allReceiptsSnap,
+        allComplaintsSnap,
+        complaintNotesSnap,
+        teacherEvalsSnap,
+        auditLogsSnap,
       ] = await Promise.all([
         getDocs(query(collection(db, 'parents'), limit(100))),
         getDocs(query(collection(db, 'tutors'), limit(100))),
@@ -476,6 +603,11 @@ function BirhanTutorsApp() {
         getDocs(query(collection(db, 'sessionLogs'), limit(100))),
         getDocs(query(collection(db, 'promoCodes'), limit(100))).catch(() => null),
         getDocs(query(collection(db, 'supportThreads'), limit(100))),
+        getDocs(query(collection(db, 'paymentReceipts'), limit(100))).catch(() => null),
+        getDocs(query(collection(db, 'complaints'), limit(100))).catch(() => null),
+        getDocs(query(collection(db, 'complaintNotes'), limit(100))).catch(() => null),
+        getDocs(query(collection(db, 'teacherEvaluations'), limit(100))).catch(() => null),
+        getDocs(query(collection(db, 'auditLogs'), limit(100))).catch(() => null),
       ]);
 
       if (!auth.currentUser || auth.currentUser.uid !== uid) return;
@@ -511,6 +643,50 @@ function BirhanTutorsApp() {
           }))
         );
       }
+      if (allReceiptsSnap) {
+        setAllReceipts(
+          allReceiptsSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<PaymentReceipt, 'id'>),
+          }))
+        );
+      }
+      if (allComplaintsSnap) {
+        setAllComplaints(
+          allComplaintsSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<AgencyComplaint, 'id'>),
+          }))
+        );
+      }
+      if (complaintNotesSnap) {
+        setComplaintNotes(
+          complaintNotesSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ComplaintNote, 'id'>),
+          }))
+        );
+      }
+      if (teacherEvalsSnap) {
+        setTeacherEvaluations(
+          teacherEvalsSnap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<TeacherEvaluation, 'id'>),
+          }))
+        );
+      }
+      if (auditLogsSnap) {
+        const list = auditLogsSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<AuditLogEntry, 'id'>),
+        }));
+        list.sort((a, b) => {
+          const am = (a.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+          const bm = (b.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
+          return bm - am;
+        });
+        setAuditLogs(list);
+      }
 
       const unreadForAdmin = threadsSnap.docs.filter(
         (d) => d.data()?.lastSenderRole !== 'admin'
@@ -545,11 +721,85 @@ function BirhanTutorsApp() {
     fetchAdminRecords();
   }, [fetchAdminRecords]);
 
+  const openInNewTabUrl = typeof window !== 'undefined' ? window.location.href : '';
+
   const handleSignIn = async () => {
+    const attemptId = signInAttemptRef.current + 1;
+    signInAttemptRef.current = attemptId;
+    setSignInNotice(null);
+    setSigningIn(true);
+    const isInIframe =
+      typeof window !== 'undefined' &&
+      (() => {
+        try {
+          return window.self !== window.top;
+        } catch {
+          return true;
+        }
+      })();
+
     try {
       await signInWithGoogle();
     } catch (err) {
+      if (attemptId !== signInAttemptRef.current) {
+        return;
+      }
+      const code = getAuthErrorCode(err);
+      if (code === 'auth/cancelled-popup-request') {
+        setSignInNotice({
+          message: 'The previous sign-in window was cancelled. Please click Sign in again.',
+          showOpenInNewTab: isInIframe,
+        });
+        return;
+      }
+      if (code === 'auth/popup-closed-by-user') {
+        setSignInNotice({
+          message: isInIframe
+            ? 'The Google sign-in window closed before finishing. Your browser or preview frame may block sign-in popups—try again or open the app in a new tab.'
+            : 'The Google sign-in window was closed before finishing. Please click Sign in again.',
+          showOpenInNewTab: isInIframe,
+        });
+        return;
+      }
+      if (code === 'auth/popup-blocked') {
+        setSignInNotice({
+          message:
+            'Your browser blocked the Google sign-in popup. Allow popups for this site or open the app in a new tab to sign in.',
+          showOpenInNewTab: true,
+        });
+        return;
+      }
+      if (code === 'auth/unauthorized-domain') {
+        setSignInNotice({
+          message:
+            'This app domain is not yet authorized for Google Sign-In in Firebase Authentication.',
+          showOpenInNewTab: false,
+        });
+        return;
+      }
+      if (code === 'auth/operation-not-allowed') {
+        setSignInNotice({
+          message: 'Google Sign-In is currently disabled for this Firebase project.',
+          showOpenInNewTab: false,
+        });
+        return;
+      }
+      if (code === 'auth/network-request-failed') {
+        setSignInNotice({
+          message: 'Network error while connecting to Google Sign-In. Check your internet connection and try again.',
+          showOpenInNewTab: false,
+        });
+        return;
+      }
       console.error('Sign in failed:', err);
+      setSignInNotice({
+        message: 'Google sign-in could not be completed. Please try again or open the app in a new tab.',
+        showOpenInNewTab: true,
+      });
+    } finally {
+      if (attemptId === signInAttemptRef.current) {
+        setSigningIn(false);
+      }
     }
   };
 
@@ -566,8 +816,19 @@ function BirhanTutorsApp() {
     setAdminMatches([]);
     setAdminSessionLogs([]);
     setAdminPromoCodes([]);
+    setAgencySettings(null);
+    setMyReceipts([]);
+    setAllReceipts([]);
+    setMyNotifications([]);
+    setMyComplaints([]);
+    setAllComplaints([]);
+    setComplaintNotes([]);
+    setTeacherEvaluations([]);
+    setAuditLogs([]);
+    setShowNotifications(false);
     setUnreadMessagesCount(0);
     setIsAdmin(false);
+    setAdminRole('admin');
     try {
       await signOutUser();
     } catch (err) {
@@ -633,11 +894,43 @@ function BirhanTutorsApp() {
         user={user}
         isAdmin={isAdmin || isSuperAdmin}
         unreadMessagesCount={unreadMessagesCount}
+        notificationsCount={myNotifications.filter((n) => !n.read).length}
         pendingAdminCount={pendingAdminCount}
         approvedMatchCount={approvedMatchCount}
+        onOpenNotifications={() => setShowNotifications(true)}
         onSignIn={handleSignIn}
         onSignOut={handleSignOut}
+        signingIn={signingIn}
       />
+
+      {signInNotice && (
+        <div className="bg-amber-50 dark:bg-amber-950/50 border-b border-amber-200 dark:border-amber-800/70 px-4 py-2 text-xs text-amber-950 dark:text-amber-100 no-print">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span>{signInNotice.message}</span>
+              {signInNotice.showOpenInNewTab && openInNewTabUrl && (
+                <a
+                  href={openInNewTabUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold underline text-[#1D4ED8] dark:text-blue-300 hover:text-[#1E40AF]"
+                >
+                  <span>Open in new tab</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setSignInNotice(null)}
+              className="p-0.5 text-amber-700 dark:text-amber-300 hover:text-amber-950 dark:hover:text-white"
+              aria-label="Dismiss sign-in notice"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {user &&
         !dismissedAlerts &&
@@ -721,6 +1014,7 @@ function BirhanTutorsApp() {
               matches={isAdmin ? adminMatches : myMatches}
               reviews={publicReviews}
               loading={loadingDirectory}
+              externalFilter={directoryExternalFilter}
               onProposeWithTutor={(tutor) => {
                 setProposeIsTrial(false);
                 setProposeTutor(tutor);
@@ -765,6 +1059,16 @@ function BirhanTutorsApp() {
               onGoParentForm={() => navigateToSection('parent-apply')}
               onGoTutorForm={() => navigateToSection('tutor-apply')}
               onGoLearnOnline={() => navigateToSection('learn')}
+              onSelectSubject={(subject) => {
+                setDirectoryExternalFilter({ subject, nonce: Date.now() });
+                const el = document.getElementById('directory');
+                if (el) el.scrollIntoView({ behavior: 'smooth' });
+              }}
+              onSelectCity={(city) => {
+                setDirectoryExternalFilter({ city, nonce: Date.now() });
+                const el = document.getElementById('directory');
+                if (el) el.scrollIntoView({ behavior: 'smooth' });
+              }}
             />
 
             <TuitionPlannerSection
@@ -773,6 +1077,18 @@ function BirhanTutorsApp() {
               onGoParentForm={() => navigateToSection('parent-apply')}
               onGoTutorForm={() => navigateToSection('tutor-apply')}
             />
+
+            <HomeTestimonialsSection
+              lang={lang}
+              reviews={publicReviews}
+              onGoParentForm={() => navigateToSection('parent-apply')}
+              onBrowseTutors={() => {
+                const el = document.getElementById('directory');
+                if (el) el.scrollIntoView({ behavior: 'smooth' });
+              }}
+            />
+
+            <HomeFaqSection lang={lang} />
 
             <HomeContactSection
               lang={lang}
@@ -877,6 +1193,7 @@ function BirhanTutorsApp() {
               onRefreshSavedItems={fetchUserRecords}
               onRefreshStudyGoal={fetchUserRecords}
               onOpenAdmin={() => navigateToSection('admin')}
+              onBookTutor={() => navigateToSection('parent-apply')}
               onBack={goHomeTop}
             />
           </div>
@@ -922,6 +1239,9 @@ function BirhanTutorsApp() {
               sessionLogs={mySessionLogs}
               reviews={publicReviews}
               savedStudyItems={savedStudyItems}
+              agencySettings={agencySettings}
+              myReceipts={myReceipts}
+              myComplaints={myComplaints}
               isAdmin={isAdmin}
               onSignIn={handleSignIn}
               onRefresh={refreshAll}
@@ -957,14 +1277,28 @@ function BirhanTutorsApp() {
               user={user}
               isAdmin={isAdmin || isSuperAdmin}
               isSuperAdmin={isSuperAdmin}
+              adminRole={adminRole}
               allParents={adminParents}
               allTutors={adminTutors}
               allMatches={adminMatches}
               allSessionLogs={adminSessionLogs}
               promoCodes={adminPromoCodes}
               savedStudyItems={savedStudyItems}
+              agencySettings={agencySettings}
+              allReceipts={allReceipts}
+              allComplaints={allComplaints}
+              complaintNotes={complaintNotes}
+              teacherEvaluations={teacherEvaluations}
+              auditLogs={auditLogs}
               unreadSupportCount={unreadMessagesCount}
+              onSettingsSaved={(next) => setAgencySettings(next)}
               onSignIn={handleSignIn}
+              onSignOut={handleSignOut}
+              signingIn={signingIn}
+              signInNotice={signInNotice?.message || null}
+              showOpenInNewTab={Boolean(signInNotice?.showOpenInNewTab)}
+              openInNewTabUrl={openInNewTabUrl}
+              onDismissSignInNotice={() => setSignInNotice(null)}
               onRefresh={refreshAll}
               onOpenChat={openChat}
               onBack={goHomeTop}
@@ -1010,6 +1344,32 @@ function BirhanTutorsApp() {
               <Send className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400" />
               <span>Telegram: +251 948 039 021</span>
             </a>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setPolicyTab('privacy')}
+              className="font-medium text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] dark:hover:text-blue-400 hover:underline transition-colors cursor-pointer"
+            >
+              {lang === 'am' ? 'የግላዊነት ፖሊሲ' : lang === 'om' ? 'Imaammata Dhuunfaa' : lang === 'ti' ? 'ፖሊሲ ግላዊነት' : 'Privacy Policy'}
+            </button>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+            <button
+              type="button"
+              onClick={() => setPolicyTab('terms')}
+              className="font-medium text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] dark:hover:text-blue-400 hover:underline transition-colors cursor-pointer"
+            >
+              {lang === 'am' ? 'ደንቦችና ዋስትና' : lang === 'om' ? 'Waliigaltee fi Wabii' : lang === 'ti' ? 'ውዕልን ውሕስናን' : 'Terms & Guarantee'}
+            </button>
+            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
+            <button
+              type="button"
+              onClick={() => setPolicyTab('commission')}
+              className="font-medium text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] dark:hover:text-blue-400 hover:underline transition-colors cursor-pointer"
+            >
+              {lang === 'am' ? 'ኮሚሽንና ቴሌብር' : lang === 'om' ? 'Koomishinii fi Telebirr' : lang === 'ti' ? 'ኮሚሽንን ቴሌብርን' : 'Commission & Telebirr'}
+            </button>
           </div>
 
           <div className="leading-relaxed">{t.footerOfflinePolicy}</div>
@@ -1061,6 +1421,27 @@ function BirhanTutorsApp() {
               : [SAMPLE_BABY_STUDENT_REQUEST, ...publicParents]
         }
       />
+      {showNotifications && user && (
+        <NotificationsDrawer
+          notifications={myNotifications}
+          onClose={() => setShowNotifications(false)}
+          onRefresh={fetchUserRecords}
+          onNavigate={(notif) => {
+            if (isAdmin && (notif.category === 'application' || notif.category === 'registration')) {
+              navigateToSection('admin');
+              return;
+            }
+            if (notif.category === 'system') {
+              navigateToSection('messages');
+              return;
+            }
+            navigateToSection('agreements');
+          }}
+        />
+      )}
+      {policyTab && (
+        <PolicyModal initialTab={policyTab} lang={lang} onClose={() => setPolicyTab(null)} />
+      )}
     </div>
   );
 }
