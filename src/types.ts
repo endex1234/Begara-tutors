@@ -300,6 +300,9 @@ export type WeekDay = (typeof WEEK_DAYS)[number];
 export const TIME_SLOTS = ['morning', 'afternoon', 'evening'] as const;
 export type TimeSlot = (typeof TIME_SLOTS)[number];
 
+export type AttendanceStatus = 'present' | 'absent' | 'late' | 'cancelled';
+export type HomeworkStatus = 'completed' | 'partial' | 'pending' | 'none';
+
 export interface SessionLog {
   id: string;
   matchId: string;
@@ -311,6 +314,9 @@ export interface SessionLog {
   hours: number;
   topicNote: string;
   parentConfirmed: boolean;
+  attendanceStatus?: AttendanceStatus;
+  homeworkStatus?: HomeworkStatus;
+  progressNote?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -398,10 +404,32 @@ export interface ParentRequest {
   tutoringMethod?: 'home' | 'online';
   subCity?: string;
   expectedDuration?: string;
+  preferredDays?: string[];
+  preferredTimeSlot?: string;
+  childProfileId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
   isSample?: boolean;
   samplePhotoUrl?: string;
+}
+
+export interface ParentChildProfile {
+  id: string;
+  nickname: string;
+  gradeLevel: GradeLevel;
+  subjects: string[];
+  schoolName?: string;
+  learningFocus?: string;
+  preferredLanguage?: Language;
+  archived?: boolean;
+}
+
+export interface ParentHousehold {
+  parentUid: string;
+  children: ParentChildProfile[];
+  defaultCity?: string;
+  defaultVillage?: string;
+  updatedAt?: unknown;
 }
 
 export interface TutorProfile {
@@ -445,13 +473,31 @@ export type AdminRole =
   | 'monitoring_admin'
   | 'admin';
 
+export type AdminPermissionKey =
+  | 'manage_admins'
+  | 'manage_settings'
+  | 'verify_teachers'
+  | 'verify_parents'
+  | 'assign_tutors'
+  | 'verify_payments'
+  | 'view_reports'
+  | 'manage_complaints'
+  | 'manage_courses'
+  | 'manage_promos'
+  | 'manage_quotas'
+  | 'view_audit_logs';
+
 export interface AdminMember {
   uid: string;
   email: string;
   displayName?: string;
   role?: AdminRole;
+  active?: boolean;
+  permissions?: AdminPermissionKey[];
+  notes?: string;
   addedByEmail?: string;
   createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export interface PrivateDocument {
@@ -563,6 +609,14 @@ export interface AgencySettings {
   referenceHours: number;
   homeOnly: boolean;
   firstMonthOnly: boolean;
+  officialTelegramUrl?: string;
+  officialTelegramHandle?: string;
+  subscriptionAmountEtb?: number;
+  subscriptionDurationDays?: number;
+  freeTrialDays?: number;
+  subscriptionInstructions?: string;
+  telegramAlertsEnabled?: boolean;
+  telegramNotificationPrefs?: Record<string, boolean>;
   updatedByUid: string;
   updatedByEmail: string;
   updatedAt?: unknown;
@@ -1033,6 +1087,410 @@ export interface AiUsageLog {
   durationMs: number;
   dateKey: string;
   createdAt?: unknown;
+}
+
+// ===== ENGLISH TEACHER ENTRANCE EXAMINATION TYPES =====
+export type ExamSectionId = 'A' | 'B' | 'C' | 'D' | 'E';
+
+export type ExamClassification =
+  | 'Excellent'
+  | 'Very Good'
+  | 'Qualified'
+  | 'Manual Review'
+  | 'Not Qualified';
+
+export type ExamAttemptStatus =
+  | 'in_progress'
+  | 'submitted'
+  | 'expired_submitted'
+  | 'pending_review';
+
+export type ExamApprovalStatus =
+  | 'pending_review'
+  | 'approved'
+  | 'rejected'
+  | 'retake_authorized';
+
+export interface ExamSettings {
+  id: string;
+  durationMinutes: number;
+  passingScore: number;
+  excellentMin: number;
+  veryGoodMin: number;
+  qualifiedMin: number;
+  manualReviewMin: number;
+  maxAudioPlays: number;
+  requireExamForTeachers: boolean;
+  useQuestionBankFirst: boolean;
+  updatedByUid: string;
+  updatedByEmail: string;
+  updatedAt?: unknown;
+}
+
+export interface ExamMcqPublic {
+  questionNumber: number; // 2..11 (B), 12..21 (C), 23..30 (E)
+  section: 'B' | 'C' | 'E';
+  marks: number;
+  skillTag: string;
+  prompt: string;
+  options: [string, string, string, string];
+}
+
+export interface PublicEntranceExam {
+  attemptId: string;
+  tutorId: string;
+  durationMinutes: number;
+  totalQuestions: number; // 30
+  totalMarks: number; // 100
+  sectionA: {
+    questionNumber: 1;
+    marks: 10;
+    prompt: string;
+    checklist: string[];
+    minLines: number;
+    minWords: number;
+  };
+  sectionB: ExamMcqPublic[]; // Q2-11, 3 marks each = 30
+  sectionC: {
+    topic: string;
+    passage: string;
+    questions: ExamMcqPublic[]; // Q12-21, 2 marks each = 20
+  };
+  sectionD: {
+    questionNumber: 22;
+    marks: 10;
+    topic: string;
+    prompt: string;
+    minLines: number;
+    minWords: number;
+  };
+  sectionE: {
+    topic: string;
+    maxPlays: number;
+    audioAvailable: boolean;
+    questions: ExamMcqPublic[]; // Q23-28 (4 each), Q29-30 (3 each) = 30
+  };
+  sourceInfo?: {
+    bankGrammarUsed: number;
+    bankReadingUsed: boolean;
+    bankWritingUsed: boolean;
+  };
+}
+
+export interface ExaminationRecord {
+  id: string; // matches attemptId
+  attemptId: string;
+  ownerId: string;
+  tutorId: string;
+  teacherName: string;
+  subject: string;
+  location: string;
+  durationMinutes: number;
+  publicExamJson: string; // JSON string of PublicEntranceExam (NO answers, NO transcript)
+  sealedVault: string; // AES-256-GCM server-sealed blob holding answerKey + listeningTranscript
+  status: 'active' | 'submitted' | 'archived';
+  createdAt?: unknown;
+}
+
+export interface ExamBankQuestion {
+  id: string;
+  ownerId: string;
+  section: 'B' | 'C' | 'D' | 'E';
+  skillTag: string;
+  topic: string;
+  prompt: string;
+  passage: string; // Optional for C/E bank items
+  options: [string, string, string, string];
+  correctIndex: number; // 0..3 (admin-only collection)
+  marks: number;
+  approved: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ExaminationAttempt {
+  id: string; // attemptId
+  ownerId: string;
+  tutorId: string;
+  teacherName: string;
+  teacherEmail: string;
+  subject: string;
+  location: string;
+  attemptNumber: number;
+  durationMinutes: number;
+  startedAtIso: string;
+  expiresAtIso: string;
+  submittedAtIso: string;
+  status: ExamAttemptStatus;
+  audioPlaysUsed: number;
+  audioUnavailable: boolean;
+  retakeAuthorized: boolean;
+  retakeAuthorizedByEmail: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface TeacherAnswersDoc {
+  id: string; // attemptId
+  ownerId: string;
+  tutorId: string;
+  selfIntro: string;
+  writing: string;
+  mcqAnswersJson: string; // JSON map { "2": 0..3, ... }
+  answeredCount: number;
+  lastSavedIso: string;
+  updatedAt?: unknown;
+}
+
+export interface RubricScores {
+  grammar: number; // /3
+  vocabulary: number; // /2
+  relevance: number; // /2
+  clarityOrOrganization: number; // /2 (clarity for A, organization for D)
+  spelling: number; // /1
+  total: number; // /10
+  feedback: string;
+}
+
+export interface AiEvaluationRecord {
+  id: string; // attemptId
+  ownerId: string;
+  tutorId: string;
+  attemptId: string;
+  status: 'completed' | 'pending_review';
+  errorReason: string;
+  selfIntroRubricJson: string; // JSON of RubricScores
+  writingRubricJson: string; // JSON of RubricScores
+  grammarAssessment: string;
+  vocabularyAssessment: string;
+  strengths: string[];
+  weaknesses: string[];
+  recommendations: string[];
+  overallExplanation: string;
+  evaluatedAtIso: string;
+  createdAt?: unknown;
+}
+
+export interface ExaminationResult {
+  id: string; // attemptId
+  attemptId: string;
+  ownerId: string;
+  tutorId: string;
+  teacherName: string;
+  subject: string;
+  location: string;
+  examDateIso: string;
+  selfIntroScore: number; // 0..10
+  grammarScore: number; // 0..30
+  readingScore: number; // 0..20
+  writingScore: number; // 0..10
+  listeningScore: number; // 0..30
+  totalScore: number; // 0..100
+  autoTotalScore: number; // original calculated total before manual adjustment
+  classification: ExamClassification;
+  aiRecommendation: string;
+  aiEvaluationStatus: 'completed' | 'pending_review';
+  listeningStatus: 'graded' | 'pending_review';
+  approvalStatus: ExamApprovalStatus;
+  manualAdjustmentDelta: number;
+  manualAdjustmentReason: string;
+  reviewedByUid: string;
+  reviewedByEmail: string;
+  reviewedAtIso: string;
+  retakeAuthorized: boolean;
+  submittedVia: 'manual' | 'timer_expired';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AdminExamNotification {
+  id: string;
+  type: 'exam_submitted';
+  createdByUid: string;
+  attemptId: string;
+  tutorId: string;
+  teacherName: string;
+  subject: string;
+  location: string;
+  examDateIso: string;
+  selfIntroScore: number;
+  grammarScore: number;
+  readingScore: number;
+  writingScore: number;
+  listeningScore: number;
+  totalScore: number;
+  classification: ExamClassification;
+  aiRecommendation: string;
+  read: boolean;
+  createdAt?: unknown;
+}
+
+// ===== NATIONWIDE PLATFORM UPGRADE TYPES =====
+export type FreeResourceCategory =
+  | 'textbook'
+  | 'website'
+  | 'youtube_channel'
+  | 'practice_exercise'
+  | 'exam_platform'
+  | 'video';
+
+export interface FreeEducationalResource {
+  id: string;
+  ownerId: string;
+  title: string;
+  description: string;
+  url: string;
+  gradeLevels: string[]; // e.g. ['Grade 9', 'Grade 10'] or ['All Grades']
+  subject: string;
+  topic: string;
+  category: FreeResourceCategory;
+  language: Language;
+  ethiopiaFocused: boolean;
+  active: boolean;
+  orderIndex: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type LearnerFeedbackCategory =
+  | 'suggestion'
+  | 'technical_issue'
+  | 'experience'
+  | 'complaint'
+  | 'improvement'
+  | 'rating';
+
+export interface LearnerFeedback {
+  id: string;
+  ownerId: string;
+  userName: string;
+  userEmail: string;
+  gradeLevel: string;
+  category: LearnerFeedbackCategory;
+  rating: number; // 1..5
+  message: string;
+  status: 'new' | 'reviewed' | 'resolved';
+  adminNote: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AcademicSubjectScore {
+  subject: string;
+  score: number; // 0..100
+  term: string;
+  note: string;
+  updatedAtIso: string;
+}
+
+export interface AcademicHistoryPoint {
+  dateIso: string;
+  label: string;
+  averageScore: number;
+  totalScore: number;
+  subjectCount: number;
+}
+
+export interface AcademicRecord {
+  id: string;
+  studentName: string;
+  gradeLevel: string;
+  ownerUid: string; // learner UID (may be same as parentUid if parent-managed)
+  parentUid: string;
+  tutorUid: string;
+  matchId: string;
+  schoolName: string;
+  term: string;
+  subjects: AcademicSubjectScore[];
+  history: AcademicHistoryPoint[];
+  totalScore: number;
+  averageScore: number;
+  updatedByUid: string;
+  updatedByEmail: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ReferralProfile {
+  id: string; // user UID
+  ownerId: string;
+  referralCode: string;
+  displayName: string;
+  successfulCount: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ReferralEvent {
+  id: string; // referredUid (guarantees 1 referral per registered user)
+  referrerUid: string;
+  referrerCode: string;
+  referredUid: string;
+  referredName: string;
+  status: 'verified' | 'flagged';
+  createdAtIso: string;
+  createdAt?: unknown;
+}
+
+export type OnlineSubscriptionStatus =
+  | 'trial_active'
+  | 'trial_expired'
+  | 'pending_verification'
+  | 'active'
+  | 'rejected'
+  | 'info_requested';
+
+export interface OnlineSubscription {
+  id: string; // user UID
+  ownerId: string;
+  userEmail: string;
+  userName: string;
+  status: OnlineSubscriptionStatus;
+  trialStartedAtIso: string;
+  trialEndsAtIso: string;
+  subscriptionStartIso: string;
+  subscriptionExpiryIso: string;
+  trialCompletedNotified: boolean;
+  lastPaymentId: string;
+  lastVerifiedByUid: string;
+  lastVerifiedByEmail: string;
+  lastVerifiedAtIso: string;
+  adminNote: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type SubscriptionPaymentStatus =
+  | 'pending_verification'
+  | 'approved'
+  | 'rejected'
+  | 'info_requested';
+
+export interface SubscriptionPayment {
+  id: string;
+  payerUid: string;
+  payerName: string;
+  payerPhone: string;
+  payerEmail: string;
+  transactionRef: string;
+  transactionRefKey: string;
+  amountPaidEtb: number;
+  expectedAmountEtb: number;
+  paymentDate: string;
+  receiptFileName: string;
+  receiptMimeType: string;
+  receiptDataUrl: string;
+  durationDays: number;
+  status: SubscriptionPaymentStatus;
+  rejectionReason: string;
+  infoRequestNote: string;
+  verifiedByUid: string;
+  verifiedByEmail: string;
+  verifiedAtIso: string;
+  submittedAtIso: string;
+  duplicateFlagged: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export const SAMPLE_TUTOR: TutorProfile = {

@@ -78,6 +78,9 @@ import { DEFAULT_LEARNING_SETTINGS, type ServerProviderAvailability } from '../u
 import { NationalExamLinks } from './NationalExamLinks';
 import { TextbookDirectory } from './TextbookDirectory';
 import { ExamCountdownPlanner } from './ExamCountdownPlanner';
+import { FreeResourcesHub } from './FreeResourcesHub';
+import { StudentOnlineDashboard } from './StudentOnlineDashboard';
+import type { AgencySettings } from '../types';
 import onlineLearningHeroImg from '../assets/images/online_learning_hero_1797892422047.jpg';
 import aiTutorSpotlightImg from '../assets/images/online_ai_tutor_spotlight_1797892421891.jpg';
 import coursePlateMathImg from '../assets/images/course_plate_math_1797892422155.jpg';
@@ -101,6 +104,7 @@ interface OnlineLearningPageProps {
   onOpenAdmin?: () => void;
   onBookTutor?: () => void;
   onBack: () => void;
+  agencySettings?: Partial<AgencySettings> | null;
 }
 
 const KG1_TO_12_GRADES: GradeLevel[] = [
@@ -156,7 +160,7 @@ function getCourseFallbackTone(category: OnlineSubjectCategory): string {
   return 'from-stone-800 to-slate-800';
 }
 
-type MainTab = 'platforms' | 'catalog' | 'videos' | 'aitutor' | 'resources' | 'dashboard';
+type MainTab = 'platforms' | 'freehub' | 'catalog' | 'videos' | 'aitutor' | 'resources' | 'dashboard';
 type ResourcesSubTab = 'materials' | 'textbooks' | 'planner' | 'studyhub';
 type CourseTab = 'video' | 'notes' | 'quiz' | 'practice';
 
@@ -177,6 +181,7 @@ export const OnlineLearningPage: React.FC<OnlineLearningPageProps> = ({
   onOpenAdmin,
   onBookTutor,
   onBack,
+  agencySettings = null,
 }) => {
   const isAm = lang === 'am';
 
@@ -789,6 +794,17 @@ export const OnlineLearningPage: React.FC<OnlineLearningPageProps> = ({
                   type="button"
                   onClick={() => {
                     setActiveCourse(null);
+                    setMainTab('dashboard');
+                  }}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0B1F3A] dark:bg-[#F2B93B] hover:bg-[#142C4F] dark:hover:bg-[#e5aa2b] text-[#F2B93B] dark:text-[#0B1F3A] text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <LayoutDashboard className="w-4 h-4" />
+                  <span>{isAm ? 'የተማሪ ዳሽቦርድ' : 'Student Dashboard'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveCourse(null);
                     setMainTab('aitutor');
                   }}
                   className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0F172A] dark:text-slate-200 hover:text-[#1D4ED8] dark:hover:text-amber-300 underline underline-offset-4 decoration-slate-300 dark:decoration-slate-600 transition-colors whitespace-nowrap shrink-0"
@@ -870,6 +886,10 @@ export const OnlineLearningPage: React.FC<OnlineLearningPageProps> = ({
                   label: isAm ? 'መድረኮች' : 'Platforms',
                 },
                 {
+                  id: 'freehub' as MainTab,
+                  label: isAm ? 'ነፃ ግብዓቶች (1–12)' : 'Free Resources',
+                },
+                {
                   id: 'catalog' as MainTab,
                   label: isAm ? 'ኮርሶች' : 'Courses',
                 },
@@ -888,7 +908,7 @@ export const OnlineLearningPage: React.FC<OnlineLearningPageProps> = ({
                 },
                 {
                   id: 'dashboard' as MainTab,
-                  label: isAm ? 'ዳሽቦርድ' : 'Dashboard',
+                  label: isAm ? 'የተማሪ ዳሽቦርድ' : 'Student Dashboard',
                   count: enrollments.length > 0 ? enrollments.length : undefined,
                 },
               ].map((tab) => {
@@ -1722,6 +1742,18 @@ export const OnlineLearningPage: React.FC<OnlineLearningPageProps> = ({
             </section>
           )}
 
+          {/* ===== NATIONWIDE FREE RESOURCES, CHANNELS & FEEDBACK ===== */}
+          {mainTab === 'freehub' && (
+            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-10">
+              <FreeResourcesHub
+                user={user}
+                lang={lang}
+                agencySettings={agencySettings}
+                onRequestSignIn={onSignIn}
+              />
+            </section>
+          )}
+
           {/* ===== YOUTUBE VIDEO LESSONS TAB ===== */}
           {mainTab === 'videos' && (
             <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-10">
@@ -1766,321 +1798,34 @@ export const OnlineLearningPage: React.FC<OnlineLearningPageProps> = ({
             </section>
           )}
 
-          {/* ===== STUDENT DASHBOARD TAB ===== */}
+          {/* ===== STUDENT DASHBOARD TAB (ONLINE LEARNING ONLY) ===== */}
           {mainTab === 'dashboard' && (
-            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-10 space-y-6">
-              {/* 8-Module Student Learning Hub Grid (Hairline Open Bento) */}
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="font-display text-xl font-bold text-[#0F172A] dark:text-white tracking-tight">
-                    {isAm ? 'የተማሪ መማሪያ ማዕከል' : 'Student Learning Hub'}
-                  </h3>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
-                    {videoProgress?.lastVideoTitle
-                      ? `Last video: ${videoProgress.lastVideoTitle}`
-                      : 'Eight learning tools in one workspace'}
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden bg-white dark:bg-[#111827] divide-y sm:divide-y-0 divide-slate-200 dark:divide-slate-800">
-                  {[
-                    {
-                      label: 'Continue Learning',
-                      sub: enrollments.length > 0 ? `${enrollments.length} enrolled course(s)` : videoProgress?.lastVideoTitle || 'Start a course',
-                      icon: Play,
-                      action: () => {
-                        if (enrollments.length > 0) {
-                          const c = allCourses.find((x) => x.id === enrollments[0].courseId);
-                          if (c) {
-                            openCourseWorkspace(c, 'video');
-                            return;
-                          }
-                        }
-                        if (videoProgress?.lastVideoId) {
-                          setMainTab('videos');
-                        } else {
-                          setMainTab('catalog');
-                        }
-                      },
-                    },
-                    {
-                      label: 'Video Lessons',
-                      sub: `${videoLessons.length} YouTube lessons`,
-                      icon: Tv,
-                      action: () => setMainTab('videos'),
-                    },
-                    {
-                      label: 'AI Tutor',
-                      sub: 'Gemini & ChatGPT · 4 langs',
-                      icon: Bot,
-                      action: () => setMainTab('aitutor'),
-                    },
-                    {
-                      label: 'Practice Questions',
-                      sub: 'Custom drills & hints',
-                      icon: ListChecks,
-                      action: () => openAiTutorWithPreset({ mode: 'practice', gradeLevel: studentProfile?.gradeLevel }),
-                    },
-                    {
-                      label: 'Online Exams',
-                      sub: 'National exam prep & planner',
-                      icon: ClipboardCheck,
-                      action: () => {
-                        setResourcesSubTab('planner');
-                        setMainTab('resources');
-                      },
-                    },
-                    {
-                      label: 'Downloadable Notes',
-                      sub: `${allCourses.length + materials.length} PDF notes & books`,
-                      icon: FileText,
-                      action: () => {
-                        setResourcesSubTab('materials');
-                        setMainTab('resources');
-                      },
-                    },
-                    {
-                      label: 'Learning Progress',
-                      sub: `${dashboardStats.completedLessons + dashboardStats.completedVideos} completed`,
-                      icon: Award,
-                      action: () => document.getElementById('student-progress-section')?.scrollIntoView({ behavior: 'smooth' }),
-                    },
-                    {
-                      label: 'Book a Tutor',
-                      sub: '1-on-1 home or online teacher',
-                      icon: UserCheck,
-                      action: () => (onBookTutor ? onBookTutor() : onBack()),
-                    },
-                  ].map((item, idx) => {
-                    const Icon = item.icon;
-                    return (
-                      <button
-                        key={item.label}
-                        type="button"
-                        onClick={item.action}
-                        className={`text-left p-5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors flex flex-col gap-3 sm:border-slate-200 sm:dark:border-slate-800 ${
-                          idx >= 4 ? 'sm:border-t' : ''
-                        } ${idx % 4 !== 0 ? 'lg:border-l' : ''} ${idx % 2 === 1 ? 'sm:border-l' : ''}`}
-                      >
-                        <Icon className="w-4 h-4 text-[#1D4ED8] dark:text-amber-300" />
-                        <div>
-                          <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
-                            {item.label}
-                          </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                            {item.sub}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              {!user ? (
-                <div className="bg-white dark:bg-[#111827] border-2 border-amber-300 dark:border-amber-600/60 rounded-3xl p-8 sm:p-12 text-center space-y-4 max-w-2xl mx-auto shadow-sm">
-                  <div className="w-14 h-14 mx-auto rounded-2xl bg-[#0F172A] text-amber-400 flex items-center justify-center">
-                    <GraduationCap className="w-7 h-7" />
-                  </div>
-                  <h2 className="font-display text-2xl font-extrabold text-[#0F172A] dark:text-white">
-                    {isAm ? 'የተማሪ መግቢያ እና ምዝገባ' : 'Student Registration & Login'}
-                  </h2>
-                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {isAm
-                      ? 'የተመዘገቡ ኮርሶችዎን፣ የተጠናቀቁ ቪዲዮ ትምህርቶችን፣ የፈተና ውጤቶችን እና የምስክር ወረቀቶችን ለማስቀመጥ በGoogle ይግቡ።'
-                      : 'Sign in with Google to register as a Birhan Tutors student, enroll in Grades 1–12 courses, save quiz scores, track progress, and earn certificates.'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={onSignIn}
-                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0F172A] text-sm font-extrabold shadow-sm"
-                  >
-                    <LogIn className="w-4 h-4" />
-                    <span>{isAm ? 'በGoogle ይግቡ / ይመዝገቡ' : 'Sign In / Register with Google'}</span>
-                  </button>
-                </div>
-              ) : (
-                <>
-                  {/* Student Profile Card */}
-                  <div className="bg-gradient-to-r from-[#0F172A] to-[#1E3A8A] text-white rounded-3xl p-6 sm:p-8 border-b-4 border-amber-400 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div className="space-y-1">
-                      <div className="text-xs font-bold text-amber-300 uppercase tracking-wider">
-                        {isAm ? 'የተማሪ ዳሽቦርድ' : 'Student Dashboard'}
-                      </div>
-                      <h2 className="font-display text-2xl sm:text-3xl font-extrabold">
-                        {studentProfile?.fullName || user.displayName || user.email?.split('@')[0]}
-                      </h2>
-                      <p className="text-xs sm:text-sm text-blue-100">
-                        {studentProfile
-                          ? `${studentProfile.gradeLevel}${studentProfile.schoolName ? ` · ${studentProfile.schoolName}` : ''}`
-                          : isAm
-                            ? 'ክፍልዎን ለማዘጋጀት መገለጫዎን ያሟሉ።'
-                            : 'Complete your student registration to personalize your grade level.'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowRegisterModal(true)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0F172A] text-xs font-extrabold self-start sm:self-center shrink-0"
-                    >
-                      <UserCheck className="w-4 h-4" />
-                      <span>
-                        {studentProfile
-                          ? isAm
-                            ? 'መገለጫ አስተካክል'
-                            : 'Edit Profile'
-                          : isAm
-                            ? 'ምዝገባ አጠናቅ'
-                            : 'Complete Registration'}
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* 5 KPI Cards */}
-                  <div id="student-progress-section" className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-                    {[
-                      { label: isAm ? 'የተመዘገቡ ኮርሶች' : 'Enrolled Courses', value: dashboardStats.enrolledCount, accent: 'text-[#1E3A8A] dark:text-blue-400' },
-                      { label: isAm ? 'የተጠናቀቁ ትምህርቶች' : 'Course Lessons Done', value: dashboardStats.completedLessons, accent: 'text-emerald-600 dark:text-emerald-400' },
-                      { label: isAm ? 'የተጠናቀቁ ቪዲዮዎች' : 'Videos Watched', value: dashboardStats.completedVideos, accent: 'text-red-600 dark:text-red-400' },
-                      { label: isAm ? 'አማካይ የፈተና ውጤት' : 'Avg Quiz Score', value: `${dashboardStats.avgQuiz}%`, accent: 'text-amber-600 dark:text-amber-400' },
-                      { label: isAm ? 'ምስክር ወረቀቶች' : 'Certificates Earned', value: dashboardStats.certificates, accent: 'text-[#0F172A] dark:text-white' },
-                    ].map((stat) => (
-                      <div
-                        key={stat.label}
-                        className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-5"
-                      >
-                        <div className={`font-mono-nums text-2xl sm:text-3xl font-extrabold ${stat.accent}`}>
-                          {stat.value}
-                        </div>
-                        <div className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1">
-                          {stat.label}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Enrolled Courses List */}
-                  <div className="space-y-4">
-                    <h3 className="font-display text-lg font-extrabold text-[#0F172A] dark:text-white">
-                      {isAm ? 'የተመዘገቡ ኮርሶቼ እና እድገት' : 'My Enrolled Courses & Progress'}
-                    </h3>
-                    {loadingStudentData ? (
-                      <p className="text-sm text-slate-500">
-                        {isAm ? 'በመጫን ላይ...' : 'Loading your learning progress...'}
-                      </p>
-                    ) : enrollments.length === 0 ? (
-                      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-3">
-                        <p className="text-sm text-slate-600 dark:text-slate-300">
-                          {isAm
-                            ? 'እስካሁን በምንም ኮርስ ላይ አልተመዘገቡም።'
-                            : 'You have not enrolled in any online courses yet.'}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setMainTab('catalog')}
-                          className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#0F172A] text-amber-300 text-xs font-bold"
-                        >
-                          <span>{isAm ? 'ኮርሶችን ይመልከቱ' : 'Browse Grades 1–12 Courses'}</span>
-                          <ArrowRight className="w-4 h-4" />
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                        {enrollments.map((enr) => {
-                          const course = allCourses.find((c) => c.id === enr.courseId);
-                          if (!course) return null;
-                          return (
-                            <div
-                              key={enr.id}
-                              className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-4"
-                            >
-                              <div className="flex items-start justify-between gap-2">
-                                <div>
-                                  <span className="text-[11px] font-extrabold text-amber-600 dark:text-amber-400">
-                                    {course.gradeLevel} · {isAm ? course.subjectAm : course.subject}
-                                  </span>
-                                  <h4 className="font-display text-base font-extrabold text-[#0F172A] dark:text-white mt-0.5">
-                                    {isAm ? course.titleAm : course.titleEn}
-                                  </h4>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => handleUnenroll(course.id)}
-                                  title={isAm ? 'ከኮርስ ውጣ' : 'Remove course'}
-                                  className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
-
-                              <div className="space-y-1.5">
-                                <div className="flex justify-between text-xs font-bold text-[#1E3A8A] dark:text-blue-300">
-                                  <span>
-                                    {enr.completedLessonIds.length} / {course.lessons.length}{' '}
-                                    {isAm ? 'ትምህርቶች' : 'lessons'}
-                                  </span>
-                                  <span className="font-mono-nums">{enr.progressPercent}%</span>
-                                </div>
-                                <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                                  <div
-                                    className="h-full bg-gradient-to-r from-[#1E3A8A] to-amber-400 transition-all"
-                                    style={{ width: `${enr.progressPercent}%` }}
-                                  />
-                                </div>
-                                {enr.quizAttempts > 0 && (
-                                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                                    {isAm ? 'ከፍተኛ የፈተና ውጤት፡' : 'Best quiz:'}{' '}
-                                    <strong className="text-amber-600 dark:text-amber-400">
-                                      {enr.bestQuizScore}%
-                                    </strong>{' '}
-                                    ({enr.quizAttempts} {isAm ? 'ሙከራ' : 'attempts'})
-                                  </div>
-                                )}
-                              </div>
-
-                              <div className="flex flex-wrap gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => openCourseWorkspace(course, 'video')}
-                                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F172A] hover:bg-[#1E3A8A] text-white text-xs font-bold"
-                                >
-                                  <Play className="w-3.5 h-3.5 text-amber-400" />
-                                  <span>{isAm ? 'ትምህርት ቀጥል' : 'Continue'}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openCourseWorkspace(course, 'quiz')}
-                                  className="px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-[#1E3A8A] dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-xs font-bold"
-                                >
-                                  {isAm ? 'ፈተና' : 'Quiz'}
-                                </button>
-                                {enr.progressPercent >= 100 && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      printCompletionCertificate({
-                                        studentName:
-                                          studentProfile?.fullName ||
-                                          user.displayName ||
-                                          'Birhan Student',
-                                        course,
-                                        bestQuizScore: enr.bestQuizScore,
-                                        lang,
-                                      })
-                                    }
-                                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-amber-400 text-[#0F172A] text-xs font-extrabold"
-                                  >
-                                    <Award className="w-3.5 h-3.5" />
-                                    <span>{isAm ? 'ሰርተፊኬት' : 'Certificate'}</span>
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
+            <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 lg:py-10">
+              <StudentOnlineDashboard
+                t={t}
+                lang={lang}
+                user={user}
+                studentProfile={studentProfile}
+                enrollments={enrollments}
+                loadingStudentData={loadingStudentData}
+                allCourses={allCourses}
+                videoLessons={videoLessons}
+                videoProgress={videoProgress}
+                materials={materials}
+                savedItems={savedItems}
+                studyGoal={studyGoal}
+                agencySettings={agencySettings}
+                onSignIn={onSignIn}
+                onEditProfile={() => setShowRegisterModal(true)}
+                onOpenCourse={openCourseWorkspace}
+                onEnrollCourse={handleEnroll}
+                onUnenrollCourse={handleUnenroll}
+                onNavigateOnlineTab={(tab) => setMainTab(tab)}
+                onOpenAiPreset={(preset) => openAiTutorWithPreset(preset)}
+                onOpenResourcesSubTab={(sub) => setResourcesSubTab(sub)}
+                onRefreshStudyGoal={onRefreshStudyGoal}
+                onBookTutor={onBookTutor}
+              />
             </section>
           )}
 

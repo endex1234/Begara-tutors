@@ -6,6 +6,7 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import { formatGradeLabel, type TranslationDict } from '../i18n/translations';
 import type { Language, ParentRequest, PromoCode, TutorProfile } from '../types';
 import { generateSafeId } from '../utils/fileUpload';
+import { sendTelegramAlert } from '../utils/telegramAlert';
 import { formatSlotLabel } from './TutorAvailabilityGrid';
 
 interface MatchProposalModalProps {
@@ -142,6 +143,12 @@ export const MatchProposalModal: React.FC<MatchProposalModalProps> = ({
         discountEtb: matchedPromo ? computedDiscountEtb : 0,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+      });
+      void sendTelegramAlert(user, 'match_proposed', {
+        gradeLevel: chosenParent.gradeLevel,
+        agreedHourlyRate: Math.max(50, Math.min(20000, Number(agreedHourlyRate) || 250)),
+        proposedByRole: isAdmin ? 'admin' : targetTutor ? 'parent' : 'tutor',
+        isTrial,
       });
       onSuccess();
       onClose();

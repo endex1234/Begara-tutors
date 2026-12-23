@@ -23,6 +23,7 @@ import {
   normalizeTransactionRefKey,
   RECEIPT_STATUS_META,
 } from '../utils/commission';
+import { sendTelegramAlert } from '../utils/telegramAlert';
 import { formatFileSize } from '../utils/fileUpload';
 import { createNotification } from '../utils/agencyActions';
 
@@ -309,6 +310,13 @@ export const TelebirrReceiptModal: React.FC<TelebirrReceiptModalProps> = ({
       });
 
       const cleanAmount = Math.min(100000, Math.round(amt));
+      void sendTelegramAlert(user, 'receipt_uploaded', {
+        payerRole,
+        amountPaidEtb: cleanAmount,
+        expectedAmountEtb: Math.max(0, Math.round(expectedAmountEtb)),
+        assignmentRef,
+        refHint: refClean.length > 4 ? `***${refClean.slice(-4)}` : 'submitted',
+      });
       setSubmittedInfo({
         transactionRef: refClean.slice(0, 80),
         amountPaidEtb: cleanAmount,

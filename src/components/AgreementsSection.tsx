@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  Award,
   CheckCircle2,
   ClipboardList,
   Clock,
   Download,
+  FileText,
   MessageSquare,
   Pencil,
   Printer,
@@ -17,7 +19,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
-import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, limit, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { formatGradeLabel, type TranslationDict } from '../i18n/translations';
 import type {
@@ -33,7 +35,11 @@ import type {
   SessionLog,
   TutorProfile,
   TutorReview,
+  ExaminationAttempt,
+  ExaminationResult,
 } from '../types';
+import { getClassificationBadgeClass } from '../utils/examConfig';
+import { TeacherEntranceExam } from './TeacherEntranceExam';
 import {
   getEffectiveAssignmentRef,
   getEffectiveTutoringMethod,
@@ -54,6 +60,10 @@ import { SafetyGuaranteeModal } from './SafetyGuaranteeModal';
 import { WeeklyReportModal } from './WeeklyReportModal';
 import { TelebirrReceiptModal } from './TelebirrReceiptModal';
 import { ComplaintsPanel } from './ComplaintsPanel';
+import { SubscriptionAndReferralPanel } from './SubscriptionAndReferralPanel';
+import { AcademicPerformancePanel } from './AcademicPerformancePanel';
+import { ParentChildrenManager } from './ParentChildrenManager';
+import { sendTelegramAlert } from '../utils/telegramAlert';
 import { formatSlotLabel, TutorAvailabilityGrid } from './TutorAvailabilityGrid';
 
 interface AgreementsSectionProps {
@@ -127,6 +137,62 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
   const [payAmount, setPayAmount] = useState<number>(0);
   const [payNote, setPayNote] = useState('');
   const [savingPayment, setSavingPayment] = useState(false);
+  const [matchFilter, setMatchFilter] = useState<'all' | 'active' | 'pending' | 'completed' | 'history'>('all');
+
+  // English Teacher Entrance Examination dashboard state
+  const [activeExamTutor, setActiveExamTutor] = useState<TutorProfile | null>(null);
+  const [examSummaryByTutor, setExamSummaryByTutor] = useState<
+    Record<string, { attempt?: ExaminationAttempt; result?: ExaminationResult }>
+  >({});
+
+  useEffect(() => {
+    if (!user || myTutorProfiles.length === 0) return;
+    let cancelled = false;
+    async function loadExamSummaries() {
+      try {
+        const [attSnap, resSnap] = await Promise.all([
+          getDocs(
+            query(
+              collection(db, 'examinationAttempts'),
+              where('ownerId', '==', user!.uid),
+              limit(20)
+            )
+          ),
+          getDocs(
+            query(
+              collection(db, 'examinationResults'),
+              where('ownerId', '==', user!.uid),
+              limit(20)
+            )
+          ),
+        ]);
+        const map: Record<string, { attempt?: ExaminationAttempt; result?: ExaminationResult }> = {};
+        for (const d of attSnap.docs) {
+          const data = { id: d.id, ...(d.data() as Omit<ExaminationAttempt, 'id'>) };
+          const cur = map[data.tutorId] || {};
+          if (!cur.attempt || (data.attemptNumber || 0) >= (cur.attempt.attemptNumber || 0)) {
+            cur.attempt = data;
+          }
+          map[data.tutorId] = cur;
+        }
+        for (const d of resSnap.docs) {
+          const data = { id: d.id, ...(d.data() as Omit<ExaminationResult, 'id'>) };
+          const cur = map[data.tutorId] || {};
+          if (!cur.result || (data.examDateIso || '').localeCompare(cur.result.examDateIso || '') >= 0) {
+            cur.result = data;
+          }
+          map[data.tutorId] = cur;
+        }
+        if (!cancelled) setExamSummaryByTutor(map);
+      } catch {
+        // Non-blocking
+      }
+    }
+    void loadExamSummaries();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, myTutorProfiles.length]);
 
   const handleStartEditBio = (tut: TutorProfile) => {
     setEditingBioId(tut.id);
@@ -188,6 +254,16 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
         comment: comment.slice(0, 500),
         createdAt: serverTimestamp(),
       });
+      void sendTelegramAlert(
+        user,
+        'feedback_submitted',
+        {
+          reporterRole: 'parent',
+          rating: Math.max(1, Math.min(5, Math.round(reviewRating))),
+          gradeLevel: match.gradeLevel,
+        },
+        { dedupeKey: `review_${reviewId}` }
+      );
       setReviewMatchId(null);
       setReviewComment('');
       setReviewRating(5);
@@ -412,6 +488,155 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                 </div>
               );
             })()}
+
+            {/* Teacher English Proficiency Entrance Examination Card */}
+            {user && myTutorProfiles.length > 0 && (
+              <div className="space-y-4">
+                {myTutorProfiles.map((tut) => {
+                  const summary = examSummaryByTutor[tut.id];
+                  const latestResult = summary?.result;
+                  const activeAtt = summary?.attempt?.status === 'in_progress' ? summary.attempt : undefined;
+                  const canRetake =
+                    latestResult?.retakeAuthorized === true ||
+                    latestResult?.approvalStatus === 'retake_authorized';
+                  const isActivePanel = activeExamTutor?.id === tut.id;
+
+                  return (
+                    <div
+                      key={`exam-card-${tut.id}`}
+                      className="bg-white dark:bg-[#111827] border border-blue-200 dark:border-blue-800/80 rounded-2xl p-5 shadow-sm space-y-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div className="flex items-start gap-3">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-400">
+                            {latestResult ? <Award className="h-5 w-5" /> : <FileText className="h-5 w-5" />}
+                          </div>
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
+                                English Proficiency Entrance Examination
+                              </h3>
+                              {latestResult && !canRetake ? (
+                                <span
+                                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${getClassificationBadgeClass(latestResult.classification)}`}
+                                >
+                                  {latestResult.totalScore}/100 · {latestResult.classification}
+                                </span>
+                              ) : activeAtt ? (
+                                <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                                  In Progress
+                                </span>
+                              ) : canRetake ? (
+                                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                                  Retake Authorized
+                                </span>
+                              ) : (
+                                <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                                  Not Started
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                              Teacher: <strong>{tut.fullName}</strong> · ID: <span className="font-mono">{tut.id}</span> · 30 Questions · 100 Marks
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setActiveExamTutor(isActivePanel ? null : tut)}
+                          className="rounded-xl bg-[#1D4ED8] px-4 py-2 text-xs font-bold text-white hover:bg-[#1E40AF] transition-colors shrink-0"
+                        >
+                          {isActivePanel
+                            ? 'Hide Exam'
+                            : activeAtt
+                              ? 'Resume Examination'
+                              : canRetake
+                                ? 'Start Retake Exam'
+                                : latestResult
+                                  ? 'View Result & Feedback'
+                                  : 'Start Examination'}
+                        </button>
+                      </div>
+
+                      {isActivePanel && (
+                        <TeacherEntranceExam
+                          user={user}
+                          tutorId={tut.id}
+                          teacherName={tut.fullName}
+                          subject={tut.subjects?.slice(0, 4).join(', ') || 'General'}
+                          location={`${tut.city || 'Ethiopia'}${tut.villagesCovered?.[0] ? ` — ${tut.villagesCovered[0]}` : ''}`}
+                          onClose={() => setActiveExamTutor(null)}
+                          onExamCompleted={(res) => {
+                            setExamSummaryByTutor((prev) => ({
+                              ...prev,
+                              [tut.id]: { ...prev[tut.id], result: res },
+                            }));
+                            onRefresh?.();
+                          }}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Home-to-Home Overview KPI Strip */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Tutoring Requests</div>
+                <div className="mt-1 font-display text-2xl font-bold font-mono-nums text-[#142C4F] dark:text-white">
+                  {myParentRequests.length}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  {myParentRequests.filter((r) => r.status === 'open' || r.status === 'matched').length} open / matched
+                </div>
+              </div>
+              <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Active Assignments</div>
+                <div className="mt-1 font-display text-2xl font-bold font-mono-nums text-[#142C4F] dark:text-white">
+                  {myMatches.filter((m) => m.status === 'approved').length}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  {myMatches.filter((m) => m.status === 'pending_admin_approval').length} pending approval
+                </div>
+              </div>
+              <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Lessons Logged</div>
+                <div className="mt-1 font-display text-2xl font-bold font-mono-nums text-[#142C4F] dark:text-white">
+                  {sessionLogs.length}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  {sessionLogs.filter((l) => l.parentConfirmed).length} confirmed
+                </div>
+              </div>
+              <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Attendance Rate</div>
+                <div className="mt-1 font-display text-2xl font-bold font-mono-nums text-emerald-700 dark:text-emerald-400">
+                  {(() => {
+                    const scheduled = sessionLogs.filter((l) => l.attendanceStatus !== 'cancelled');
+                    if (scheduled.length === 0) return '—';
+                    const attended = scheduled.filter(
+                      (l) => !l.attendanceStatus || l.attendanceStatus === 'present' || l.attendanceStatus === 'late'
+                    ).length;
+                    return `${Math.round((attended / scheduled.length) * 100)}%`;
+                  })()}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  present &amp; late / scheduled
+                </div>
+              </div>
+            </div>
+
+            {/* Parent Multi-Child Manager (no separate student login) */}
+            {(myParentRequests.length > 0 || myTutorProfiles.length === 0) && (
+              <ParentChildrenManager
+                user={user}
+                lang={lang}
+                existingRequests={myParentRequests}
+              />
+            )}
 
             {/* My Submitted Profiles Summary */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -664,21 +889,57 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
               </div>
             </div>
 
-            {/* Match Agreements */}
+            {/* Match Agreements & Assignment History */}
             <div>
-              <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 mb-4">
-                Match Agreements{' '}
-                <span className="font-mono-nums text-slate-500 dark:text-slate-400 font-medium">
-                  ({myMatches.length})
-                </span>
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                  Assignments &amp; Match Agreements{' '}
+                  <span className="font-mono-nums text-slate-500 dark:text-slate-400 font-medium">
+                    ({myMatches.length})
+                  </span>
+                </h3>
+                {myMatches.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/80 rounded-xl border border-slate-200 dark:border-slate-700">
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'active', label: 'Active' },
+                        { id: 'pending', label: 'Pending' },
+                        { id: 'completed', label: 'Completed' },
+                        { id: 'history', label: 'History' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setMatchFilter(opt.id)}
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-colors ${
+                          matchFilter === opt.id
+                            ? 'bg-white dark:bg-[#111827] text-[#142C4F] dark:text-[#F2B93B] shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               {myMatches.length === 0 ? (
                 <div className="p-10 bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl text-center text-sm text-slate-600 dark:text-slate-400 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                   {t.emptyStateMatches}
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {myMatches.map((match) => {
+                  {myMatches
+                    .filter((m) => {
+                      if (matchFilter === 'active') return m.status === 'approved';
+                      if (matchFilter === 'pending') return m.status === 'pending_admin_approval';
+                      if (matchFilter === 'completed') return m.status === 'completed';
+                      if (matchFilter === 'history') return m.status === 'completed' || m.status === 'rejected';
+                      return true;
+                    })
+                    .map((match) => {
                     const matchLogs = sessionLogs.filter((l) => l.matchId === match.id);
                     const existingReview = reviews.find((r) => r.matchId === match.id);
                     const isActiveMatch =
@@ -1015,6 +1276,17 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                         relatedId: match.id,
                                         createdByUid: user.uid,
                                       });
+                                      void sendTelegramAlert(
+                                        user,
+                                        'tutor_assignment_response',
+                                        {
+                                          accepted: true,
+                                          assignmentRef: getEffectiveAssignmentRef(match),
+                                          gradeLevel: match.gradeLevel,
+                                          tutoringMethod: getEffectiveTutoringMethod(match),
+                                        },
+                                        { dedupeKey: `tut_resp_acc_${match.id}` }
+                                      );
                                       setDownloadMsg({
                                         type: 'info',
                                         text: `Confirmed assignment ${getEffectiveAssignmentRef(match)}.`,
@@ -1067,6 +1339,17 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                                         teacherResponseNote: declineNote.trim().slice(0, 240),
                                         updatedAt: serverTimestamp(),
                                       });
+                                      void sendTelegramAlert(
+                                        user,
+                                        'tutor_assignment_response',
+                                        {
+                                          accepted: false,
+                                          assignmentRef: getEffectiveAssignmentRef(match),
+                                          gradeLevel: match.gradeLevel,
+                                          tutoringMethod: getEffectiveTutoringMethod(match),
+                                        },
+                                        { dedupeKey: `tut_resp_dec_${match.id}` }
+                                      );
                                       setDecliningMatchId(null);
                                       setDeclineNote('');
                                       setDownloadMsg({
@@ -1215,6 +1498,7 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                               match={match}
                               logs={matchLogs}
                               currentUid={user.uid}
+                              currentUser={user}
                               isAdmin={isAdmin}
                               onRefresh={() => onRefresh?.()}
                             />
@@ -1324,6 +1608,27 @@ export const AgreementsSection: React.FC<AgreementsSectionProps> = ({
                   myTutorProfiles.length > 0 && myParentRequests.length === 0 ? 'tutor' : 'parent'
                 }
                 onRefresh={() => onRefresh?.()}
+              />
+            </div>
+
+            {/* Online Tutoring Subscription (3-Day Free Trial & Manual Telebirr) + Referral System */}
+            <div className="pt-6 border-t border-slate-200 dark:border-slate-800">
+              <SubscriptionAndReferralPanel
+                user={user}
+                lang={lang}
+                agencySettings={agencySettings}
+                parentRequests={myParentRequests}
+                tutors={myTutorProfiles}
+              />
+            </div>
+
+            {/* Private Academic Performance & Reports */}
+            <div className="pt-6 border-t border-slate-200 dark:border-slate-800">
+              <AcademicPerformancePanel
+                user={user}
+                isAdmin={Boolean(isAdmin)}
+                isTutor={myTutorProfiles.length > 0}
+                lang={lang}
               />
             </div>
           </div>

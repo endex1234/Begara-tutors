@@ -24,6 +24,9 @@
         "tutoringMethod": { "type": "string", "enum": ["home", "online"] },
         "subCity": { "type": "string", "maxLength": 80 },
         "expectedDuration": { "type": "string", "maxLength": 80 },
+        "preferredDays": { "type": "array", "description": "Optional preferred weekday names (max 7)" },
+        "preferredTimeSlot": { "type": "string", "maxLength": 60 },
+        "childProfileId": { "type": "string", "maxLength": 80 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -437,6 +440,9 @@
         "hours": { "type": "number" },
         "topicNote": { "type": "string", "minLength": 1, "maxLength": 500 },
         "parentConfirmed": { "type": "boolean" },
+        "attendanceStatus": { "type": "string", "enum": ["present", "absent", "late", "cancelled"] },
+        "homeworkStatus": { "type": "string", "enum": ["completed", "partial", "pending", "none"] },
+        "progressNote": { "type": "string", "maxLength": 400 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -705,7 +711,15 @@
         "firstMonthOnly": { "type": "boolean" },
         "updatedByUid": { "type": "string", "maxLength": 128 },
         "updatedByEmail": { "type": "string", "maxLength": 120 },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "officialTelegramUrl": { "type": "string", "maxLength": 240 },
+        "officialTelegramHandle": { "type": "string", "maxLength": 80 },
+        "subscriptionAmountEtb": { "type": "number" },
+        "subscriptionDurationDays": { "type": "number" },
+        "freeTrialDays": { "type": "number" },
+        "subscriptionInstructions": { "type": "string", "maxLength": 800 },
+        "telegramAlertsEnabled": { "type": "boolean" },
+        "telegramNotificationPrefs": { "type": "object", "description": "Per-event Telegram alert toggles managed by Superadmin" }
       },
       "required": [
         "telebirrAccountName",
@@ -1073,9 +1087,440 @@
         "options", "correctIndex", "explanation", "skillTag", "approved",
         "createdAt", "updatedAt"
       ]
+    },
+    "ExamSettings": {
+      "title": "ExamSettings",
+      "description": "Administrator-configured English Teacher Entrance Examination duration, thresholds, and audio limits.",
+      "type": "object",
+      "properties": {
+        "durationMinutes": { "type": "number" },
+        "passingScore": { "type": "number" },
+        "excellentMin": { "type": "number" },
+        "veryGoodMin": { "type": "number" },
+        "qualifiedMin": { "type": "number" },
+        "manualReviewMin": { "type": "number" },
+        "maxAudioPlays": { "type": "number" },
+        "requireExamForTeachers": { "type": "boolean" },
+        "useQuestionBankFirst": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 160 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "durationMinutes", "passingScore", "excellentMin", "veryGoodMin",
+        "qualifiedMin", "manualReviewMin", "maxAudioPlays", "requireExamForTeachers",
+        "useQuestionBankFirst", "updatedByUid", "updatedByEmail", "updatedAt"
+      ]
+    },
+    "ExaminationRecord": {
+      "title": "ExaminationRecord",
+      "description": "Teacher-safe generated entrance exam JSON plus AES-256-GCM server-sealed answer key and listening transcript vault.",
+      "type": "object",
+      "properties": {
+        "attemptId": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tutorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "subject": { "type": "string", "maxLength": 160 },
+        "location": { "type": "string", "maxLength": 160 },
+        "durationMinutes": { "type": "number" },
+        "publicExamJson": { "type": "string", "maxLength": 60000 },
+        "sealedVault": { "type": "string", "maxLength": 40000 },
+        "status": { "type": "string", "enum": ["active", "submitted", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "attemptId", "ownerId", "tutorId", "teacherName", "subject", "location",
+        "durationMinutes", "publicExamJson", "sealedVault", "status", "createdAt"
+      ]
+    },
+    "ExamBankQuestion": {
+      "title": "ExamBankQuestion",
+      "description": "Admin-only reusable English entrance examination question bank.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "section": { "type": "string", "enum": ["B", "C", "D", "E"] },
+        "skillTag": { "type": "string", "maxLength": 80 },
+        "topic": { "type": "string", "maxLength": 160 },
+        "prompt": { "type": "string", "minLength": 5, "maxLength": 800 },
+        "passage": { "type": "string", "maxLength": 4000 },
+        "options": { "type": "array" },
+        "correctIndex": { "type": "number" },
+        "marks": { "type": "number" },
+        "approved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "section", "skillTag", "topic", "prompt", "passage",
+        "options", "correctIndex", "marks", "approved", "createdAt", "updatedAt"
+      ]
+    },
+    "ExaminationAttempt": {
+      "title": "ExaminationAttempt",
+      "description": "Per-teacher examination attempt state, timer window, audio play count, and retake authorization.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tutorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "teacherEmail": { "type": "string", "maxLength": 160 },
+        "subject": { "type": "string", "maxLength": 160 },
+        "location": { "type": "string", "maxLength": 160 },
+        "attemptNumber": { "type": "number" },
+        "durationMinutes": { "type": "number" },
+        "startedAtIso": { "type": "string", "maxLength": 40 },
+        "expiresAtIso": { "type": "string", "maxLength": 40 },
+        "submittedAtIso": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["in_progress", "submitted", "expired_submitted", "pending_review"] },
+        "audioPlaysUsed": { "type": "number" },
+        "audioUnavailable": { "type": "boolean" },
+        "retakeAuthorized": { "type": "boolean" },
+        "retakeAuthorizedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "tutorId", "teacherName", "teacherEmail", "subject", "location",
+        "attemptNumber", "durationMinutes", "startedAtIso", "expiresAtIso", "submittedAtIso",
+        "status", "audioPlaysUsed", "audioUnavailable", "retakeAuthorized", "retakeAuthorizedByEmail",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "TeacherAnswersDoc": {
+      "title": "TeacherAnswersDoc",
+      "description": "Auto-saved teacher responses for an examination attempt.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tutorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "selfIntro": { "type": "string", "maxLength": 8000 },
+        "writing": { "type": "string", "maxLength": 8000 },
+        "mcqAnswersJson": { "type": "string", "maxLength": 4000 },
+        "answeredCount": { "type": "number" },
+        "lastSavedIso": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "tutorId", "selfIntro", "writing", "mcqAnswersJson",
+        "answeredCount", "lastSavedIso", "updatedAt"
+      ]
+    },
+    "ExaminationResult": {
+      "title": "ExaminationResult",
+      "description": "Calculated English Teacher Entrance Examination result and admin approval record.",
+      "type": "object",
+      "properties": {
+        "attemptId": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tutorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "subject": { "type": "string", "maxLength": 160 },
+        "location": { "type": "string", "maxLength": 160 },
+        "examDateIso": { "type": "string", "maxLength": 40 },
+        "selfIntroScore": { "type": "number" },
+        "grammarScore": { "type": "number" },
+        "readingScore": { "type": "number" },
+        "writingScore": { "type": "number" },
+        "listeningScore": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "autoTotalScore": { "type": "number" },
+        "classification": { "type": "string", "enum": ["Excellent", "Very Good", "Qualified", "Manual Review", "Not Qualified"] },
+        "aiRecommendation": { "type": "string", "maxLength": 400 },
+        "aiEvaluationStatus": { "type": "string", "enum": ["completed", "pending_review"] },
+        "listeningStatus": { "type": "string", "enum": ["graded", "pending_review"] },
+        "approvalStatus": { "type": "string", "enum": ["pending_review", "approved", "rejected", "retake_authorized"] },
+        "manualAdjustmentDelta": { "type": "number" },
+        "manualAdjustmentReason": { "type": "string", "maxLength": 600 },
+        "reviewedByUid": { "type": "string", "maxLength": 128 },
+        "reviewedByEmail": { "type": "string", "maxLength": 160 },
+        "reviewedAtIso": { "type": "string", "maxLength": 40 },
+        "retakeAuthorized": { "type": "boolean" },
+        "submittedVia": { "type": "string", "enum": ["manual", "timer_expired"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "attemptId", "ownerId", "tutorId", "teacherName", "subject", "location",
+        "examDateIso", "selfIntroScore", "grammarScore", "readingScore", "writingScore",
+        "listeningScore", "totalScore", "autoTotalScore", "classification", "aiRecommendation",
+        "aiEvaluationStatus", "listeningStatus", "approvalStatus", "manualAdjustmentDelta",
+        "manualAdjustmentReason", "reviewedByUid", "reviewedByEmail", "reviewedAtIso",
+        "retakeAuthorized", "submittedVia", "createdAt", "updatedAt"
+      ]
+    },
+    "AiEvaluationRecord": {
+      "title": "AiEvaluationRecord",
+      "description": "Gemini AI rubric evaluation details, strengths, weaknesses, and improvement recommendations.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tutorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "attemptId": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["completed", "pending_review"] },
+        "errorReason": { "type": "string", "maxLength": 500 },
+        "selfIntroRubricJson": { "type": "string", "maxLength": 3000 },
+        "writingRubricJson": { "type": "string", "maxLength": 3000 },
+        "grammarAssessment": { "type": "string", "maxLength": 1500 },
+        "vocabularyAssessment": { "type": "string", "maxLength": 1500 },
+        "strengths": { "type": "array" },
+        "weaknesses": { "type": "array" },
+        "recommendations": { "type": "array" },
+        "overallExplanation": { "type": "string", "maxLength": 2000 },
+        "evaluatedAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "tutorId", "attemptId", "status", "errorReason",
+        "selfIntroRubricJson", "writingRubricJson", "grammarAssessment",
+        "vocabularyAssessment", "strengths", "weaknesses", "recommendations",
+        "overallExplanation", "evaluatedAtIso", "createdAt"
+      ]
+    },
+    "AdminExamNotification": {
+      "title": "AdminExamNotification",
+      "description": "Admin-only in-app notifications triggered whenever a teacher submits an entrance examination.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["exam_submitted"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "attemptId": { "type": "string", "minLength": 3, "maxLength": 128 },
+        "tutorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teacherName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "subject": { "type": "string", "maxLength": 160 },
+        "location": { "type": "string", "maxLength": 160 },
+        "examDateIso": { "type": "string", "maxLength": 40 },
+        "selfIntroScore": { "type": "number" },
+        "grammarScore": { "type": "number" },
+        "readingScore": { "type": "number" },
+        "writingScore": { "type": "number" },
+        "listeningScore": { "type": "number" },
+        "totalScore": { "type": "number" },
+        "classification": { "type": "string", "enum": ["Excellent", "Very Good", "Qualified", "Manual Review", "Not Qualified"] },
+        "aiRecommendation": { "type": "string", "maxLength": 400 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "type", "createdByUid", "attemptId", "tutorId", "teacherName", "subject",
+        "location", "examDateIso", "selfIntroScore", "grammarScore", "readingScore",
+        "writingScore", "listeningScore", "totalScore", "classification",
+        "aiRecommendation", "read", "createdAt"
+      ]
+    },
+    "PublicSiteConfig": {
+      "title": "PublicSiteConfig",
+      "description": "Publicly readable non-sensitive site settings (Official Telegram URL/handle and online subscription headline pricing).",
+      "type": "object",
+      "properties": {
+        "officialTelegramUrl": { "type": "string", "maxLength": 240 },
+        "officialTelegramHandle": { "type": "string", "maxLength": 80 },
+        "subscriptionAmountEtb": { "type": "number" },
+        "subscriptionDurationDays": { "type": "number" },
+        "freeTrialDays": { "type": "number" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["officialTelegramUrl", "officialTelegramHandle", "subscriptionAmountEtb", "subscriptionDurationDays", "freeTrialDays", "updatedByUid", "updatedAt"]
+    },
+    "FreeEducationalResource": {
+      "title": "FreeEducationalResource",
+      "description": "Admin-managed external links to Ethiopia-accessible free textbooks, websites, YouTube channels, exercises, and exam portals.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 500 },
+        "url": { "type": "string", "maxLength": 500 },
+        "gradeLevels": { "type": "array" },
+        "subject": { "type": "string", "maxLength": 60 },
+        "topic": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "enum": ["textbook", "website", "youtube_channel", "practice_exercise", "exam_platform", "video"] },
+        "language": { "type": "string", "enum": ["en", "am", "om", "ti"] },
+        "ethiopiaFocused": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "orderIndex": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "description", "url", "gradeLevels", "subject", "topic", "category", "language", "ethiopiaFocused", "active", "orderIndex", "createdAt", "updatedAt"]
+    },
+    "LearnerFeedback": {
+      "title": "LearnerFeedback",
+      "description": "Feedback, technical reports, tutoring ratings, complaints, and suggestions submitted by online learners.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 100 },
+        "userEmail": { "type": "string", "maxLength": 120 },
+        "gradeLevel": { "type": "string", "maxLength": 30 },
+        "category": { "type": "string", "enum": ["suggestion", "technical_issue", "experience", "complaint", "improvement", "rating"] },
+        "rating": { "type": "number" },
+        "message": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["new", "reviewed", "resolved"] },
+        "adminNote": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "userName", "userEmail", "gradeLevel", "category", "rating", "message", "status", "adminNote", "createdAt", "updatedAt"]
+    },
+    "AcademicRecord": {
+      "title": "AcademicRecord",
+      "description": "Individual learner academic performance record with per-subject /100 scores, progress history, and strict privacy controls.",
+      "type": "object",
+      "properties": {
+        "studentName": { "type": "string", "maxLength": 100 },
+        "gradeLevel": { "type": "string", "maxLength": 30 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "parentUid": { "type": "string", "maxLength": 128 },
+        "tutorUid": { "type": "string", "maxLength": 128 },
+        "matchId": { "type": "string", "maxLength": 128 },
+        "schoolName": { "type": "string", "maxLength": 120 },
+        "term": { "type": "string", "maxLength": 60 },
+        "subjects": { "type": "array" },
+        "history": { "type": "array" },
+        "totalScore": { "type": "number" },
+        "averageScore": { "type": "number" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentName", "gradeLevel", "ownerUid", "parentUid", "tutorUid", "matchId", "schoolName", "term", "subjects", "history", "totalScore", "averageScore", "updatedByUid", "updatedByEmail", "createdAt", "updatedAt"]
+    },
+    "ReferralProfile": {
+      "title": "ReferralProfile",
+      "description": "Per-user unique referral code and registration counter.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "referralCode": { "type": "string", "maxLength": 24 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "successfulCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "referralCode", "displayName", "successfulCount", "createdAt", "updatedAt"]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Single-read immutable lookup document mapping referral code to referrer UID.",
+      "type": "object",
+      "properties": {
+        "referrerUid": { "type": "string", "maxLength": 128 },
+        "referralCode": { "type": "string", "maxLength": 24 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referrerUid", "referralCode", "displayName", "createdAt"]
+    },
+    "ReferralEvent": {
+      "title": "ReferralEvent",
+      "description": "Immutable referral registration record keyed by referredUid to prevent duplicates.",
+      "type": "object",
+      "properties": {
+        "referrerUid": { "type": "string", "maxLength": 128 },
+        "referrerCode": { "type": "string", "maxLength": 24 },
+        "referredUid": { "type": "string", "maxLength": 128 },
+        "referredName": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["verified", "flagged"] },
+        "createdAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referrerUid", "referrerCode", "referredUid", "referredName", "status", "createdAtIso", "createdAt"]
+    },
+    "OnlineSubscription": {
+      "title": "OnlineSubscription",
+      "description": "Per-user 3-day free trial and 50 ETB manual Telebirr subscription state (only admins can activate).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 120 },
+        "userName": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["trial_active", "trial_expired", "pending_verification", "active", "rejected", "info_requested"] },
+        "trialStartedAtIso": { "type": "string", "maxLength": 40 },
+        "trialEndsAtIso": { "type": "string", "maxLength": 40 },
+        "subscriptionStartIso": { "type": "string", "maxLength": 40 },
+        "subscriptionExpiryIso": { "type": "string", "maxLength": 40 },
+        "trialCompletedNotified": { "type": "boolean" },
+        "lastPaymentId": { "type": "string", "maxLength": 128 },
+        "lastVerifiedByUid": { "type": "string", "maxLength": 128 },
+        "lastVerifiedByEmail": { "type": "string", "maxLength": 120 },
+        "lastVerifiedAtIso": { "type": "string", "maxLength": 40 },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "userEmail", "userName", "status", "trialStartedAtIso", "trialEndsAtIso", "subscriptionStartIso", "subscriptionExpiryIso", "trialCompletedNotified", "lastPaymentId", "lastVerifiedByUid", "lastVerifiedByEmail", "lastVerifiedAtIso", "adminNote", "createdAt", "updatedAt"]
+    },
+    "SubscriptionPayment": {
+      "title": "SubscriptionPayment",
+      "description": "Manual Telebirr 50 ETB subscription receipt submitted for personal admin verification.",
+      "type": "object",
+      "properties": {
+        "payerUid": { "type": "string", "maxLength": 128 },
+        "payerName": { "type": "string", "maxLength": 100 },
+        "payerPhone": { "type": "string", "maxLength": 30 },
+        "payerEmail": { "type": "string", "maxLength": 120 },
+        "transactionRef": { "type": "string", "maxLength": 80 },
+        "transactionRefKey": { "type": "string", "maxLength": 64 },
+        "amountPaidEtb": { "type": "number" },
+        "expectedAmountEtb": { "type": "number" },
+        "paymentDate": { "type": "string", "maxLength": 20 },
+        "receiptFileName": { "type": "string", "maxLength": 140 },
+        "receiptMimeType": { "type": "string", "maxLength": 60 },
+        "receiptDataUrl": { "type": "string", "maxLength": 620000 },
+        "durationDays": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending_verification", "approved", "rejected", "info_requested"] },
+        "rejectionReason": { "type": "string", "maxLength": 500 },
+        "infoRequestNote": { "type": "string", "maxLength": 500 },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "verifiedByEmail": { "type": "string", "maxLength": 120 },
+        "verifiedAtIso": { "type": "string", "maxLength": 40 },
+        "submittedAtIso": { "type": "string", "maxLength": 40 },
+        "duplicateFlagged": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["payerUid", "payerName", "payerPhone", "payerEmail", "transactionRef", "transactionRefKey", "amountPaidEtb", "expectedAmountEtb", "paymentDate", "receiptFileName", "receiptMimeType", "receiptDataUrl", "durationDays", "status", "rejectionReason", "infoRequestNote", "verifiedByUid", "verifiedByEmail", "verifiedAtIso", "submittedAtIso", "duplicateFlagged", "createdAt", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Administrator RBAC record managed exclusively by Super Admin with activation toggle and granular permission allowlist.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["super_admin", "operations_admin", "teacher_admin", "parent_support_admin", "finance_admin", "monitoring_admin", "admin"] },
+        "active": { "type": "boolean" },
+        "permissions": { "type": "array", "description": "Up to 12 allowlisted AdminPermissionKey strings" },
+        "notes": { "type": "string", "maxLength": 240 },
+        "addedByEmail": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt"]
+    },
+    "ParentHousehold": {
+      "title": "ParentHousehold",
+      "description": "Parent-owned list of up to 10 child profiles managed under the existing Parent account (no separate student login).",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "children": { "type": "array", "description": "Up to 10 child profile objects" },
+        "defaultCity": { "type": "string", "maxLength": 60 },
+        "defaultVillage": { "type": "string", "maxLength": 100 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["parentUid", "children", "updatedAt"]
     }
   },
   "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "RBAC administrator accounts controlled by Super Admin."
+    },
     "/parents/{requestId}": {
       "schema": { "$ref": "#/entities/ParentRequest" },
       "description": "Public parent registrations and tutoring needs from KG 1 to Grade 12."
@@ -1219,6 +1664,74 @@
     "/reusableQuestions/{questionId}": {
       "schema": { "$ref": "#/entities/ReusableQuestion" },
       "description": "Reusable admin-approved MCQ question bank used to save AI generation cost."
+    },
+    "/examSettings/{settingsId}": {
+      "schema": { "$ref": "#/entities/ExamSettings" },
+      "description": "Singleton English Teacher Entrance Examination configuration."
+    },
+    "/examinations/{examId}": {
+      "schema": { "$ref": "#/entities/ExaminationRecord" },
+      "description": "Generated entrance exams (teacher-safe questions + AES-256-GCM sealed answer/transcript vault)."
+    },
+    "/examinationQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/ExamBankQuestion" },
+      "description": "Admin-only entrance examination question bank with answer keys."
+    },
+    "/examinationAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/ExaminationAttempt" },
+      "description": "Per-teacher examination attempt records, timers, and retake authorization."
+    },
+    "/teacherAnswers/{attemptId}": {
+      "schema": { "$ref": "#/entities/TeacherAnswersDoc" },
+      "description": "Auto-saved teacher answers for active examination attempts."
+    },
+    "/examinationResults/{resultId}": {
+      "schema": { "$ref": "#/entities/ExaminationResult" },
+      "description": "Calculated examination results, classifications, manual overrides, and approval status."
+    },
+    "/aiEvaluations/{evalId}": {
+      "schema": { "$ref": "#/entities/AiEvaluationRecord" },
+      "description": "Gemini AI rubric scores, strengths, weaknesses, and feedback."
+    },
+    "/adminNotifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AdminExamNotification" },
+      "description": "Admin-only in-app notifications for newly submitted entrance examinations."
+    },
+    "/publicSiteConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PublicSiteConfig" },
+      "description": "Publicly readable Official Telegram URL/handle and headline online subscription pricing."
+    },
+    "/freeResources/{resourceId}": {
+      "schema": { "$ref": "#/entities/FreeEducationalResource" },
+      "description": "Nationwide Grades 1–12 free educational resources, textbooks, YouTube channels, and practice links."
+    },
+    "/learnerFeedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/LearnerFeedback" },
+      "description": "Learner suggestions, technical reports, tutoring ratings, and complaints."
+    },
+    "/academicRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/AcademicRecord" },
+      "description": "Role-isolated individual learner academic performance records."
+    },
+    "/referralProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/ReferralProfile" },
+      "description": "Unique referral code and stats per registered user."
+    },
+    "/referralEvents/{referredUid}": {
+      "schema": { "$ref": "#/entities/ReferralEvent" },
+      "description": "Immutable referral registrations keyed by referredUid to prevent duplicates."
+    },
+    "/onlineSubscriptions/{userId}": {
+      "schema": { "$ref": "#/entities/OnlineSubscription" },
+      "description": "Per-user 3-day free trial and 50 ETB manual Telebirr subscription status."
+    },
+    "/subscriptionPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPayment" },
+      "description": "Manual Telebirr subscription receipts awaiting personal admin verification."
+    },
+    "/parentHouseholds/{parentUid}": {
+      "schema": { "$ref": "#/entities/ParentHousehold" },
+      "description": "Parent-owned multi-child profile list for Home-to-Home tutoring (no separate student login)."
     }
   }
 }

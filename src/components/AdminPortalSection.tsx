@@ -10,6 +10,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import {
   AlertCircle,
@@ -21,6 +22,7 @@ import {
   Eye,
   FileText,
   Lock,
+  MapPin,
   MessageSquare,
   Pencil,
   Plus,
@@ -28,6 +30,7 @@ import {
   Receipt,
   RotateCcw,
   Search,
+  Send,
   ShieldCheck,
   Tag,
   Trash2,
@@ -35,11 +38,14 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { findSameLocationPairs } from '../utils/locationMatch';
+import { sendTelegramAlert } from '../utils/telegramAlert';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { formatGradeLabel, type TranslationDict } from '../i18n/translations';
 import {
   type AdminMember,
+  type AdminPermissionKey,
   type AdminRole,
   type AgencyComplaint,
   type AgencySettings,
@@ -58,7 +64,12 @@ import {
   type TeacherEvaluation,
   type TutorProfile,
 } from '../types';
-import { ADMIN_ROLE_LIST, ADMIN_ROLE_META, getAdminPermissions } from '../utils/adminRoles';
+import {
+  ADMIN_ROLE_LIST,
+  ADMIN_ROLE_META,
+  resolveEffectiveAdminPermissions,
+  roleToPermissionKeys,
+} from '../utils/adminRoles';
 import { createNotification, writeAuditLog } from '../utils/agencyActions';
 import {
   getEffectiveAssignmentRef,
@@ -77,7 +88,19 @@ import { ReceiptVerificationPanel } from './ReceiptVerificationPanel';
 import { ComplaintsPanel } from './ComplaintsPanel';
 import { AuditLogPanel } from './AuditLogPanel';
 import { AgencySettingsPanel } from './AgencySettingsPanel';
+import { AdminExamDashboard } from './AdminExamDashboard';
 import { FinancialAnalyticsPanel } from './FinancialAnalyticsPanel';
+import { AcademicPerformancePanel } from './AcademicPerformancePanel';
+import { AdminHomeOperationsPanel } from './AdminHomeOperationsPanel';
+import { TelegramPreferencesCard } from './TelegramPreferencesCard';
+import { SuperadminSection } from './SuperadminSection';
+import {
+  LearnerFeedbackAdminTab,
+  ManageFreeResourcesTab,
+  PendingSubscriptionPaymentsTab,
+  ReferralsAdminTab,
+  SubscriptionFinanceReportTab,
+} from './PlatformUpgradeAdminTabs';
 import {
   dataUrlToBlob,
   decodeTextDataUrl,
@@ -95,6 +118,7 @@ interface AdminPortalSectionProps {
   isAdmin: boolean;
   isSuperAdmin?: boolean;
   adminRole?: AdminRole;
+  adminPermissions?: AdminPermissionKey[] | null;
   allParents: ParentRequest[];
   allTutors: TutorProfile[];
   allMatches: MatchAgreement[];
@@ -135,6 +159,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
   isAdmin,
   isSuperAdmin = false,
   adminRole,
+  adminPermissions = null,
   allParents,
   allTutors,
   allMatches,
@@ -161,14 +186,23 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
   onBack,
 }) => {
   const effectiveRole: AdminRole = isSuperAdmin ? 'super_admin' : adminRole || 'admin';
-  const perms = getAdminPermissions(effectiveRole);
+  const perms = resolveEffectiveAdminPermissions(effectiveRole, adminPermissions);
   const [activeTab, setActiveTab] = useState<
+    | 'superadmin'
     | 'applications'
+    | 'home-ops'
     | 'assign'
     | 'matches'
     | 'receipts'
     | 'complaints'
     | 'courses'
+    | 'exams'
+    | 'sub-payments'
+    | 'sub-finance'
+    | 'free-resources'
+    | 'feedback'
+    | 'academic-reports'
+    | 'referrals'
     | 'quotas'
     | 'analytics'
     | 'promos'
@@ -176,6 +210,26 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
     | 'admins'
     | 'settings'
   >('applications');
+  const [examUnreadCount, setExamUnreadCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAdmin || !user) return;
+    let cancelled = false;
+    getDocs(
+      query(
+        collection(db, 'adminNotifications'),
+        where('read', '==', false),
+        limit(50)
+      )
+    )
+      .then((snap) => {
+        if (!cancelled) setExamUnreadCount(snap.size);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, user]);
   const [adminMembers, setAdminMembers] = useState<AdminMember[]>([]);
   const [replacementParentId, setReplacementParentId] = useState<string | undefined>(undefined);
   const [appSearch, setAppSearch] = useState('');
@@ -199,6 +253,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [editingBioId, setEditingBioId] = useState<string | null>(null);
   const [bioDraft, setBioDraft] = useState('');
+  const [notifyingPairKey, setNotifyingPairKey] = useState<string | null>(null);
 
   // Promo code creation form
   const [newPromoCode, setNewPromoCode] = useState('');
@@ -272,7 +327,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
     if (isAdmin && activeTab === 'quotas') {
       loadQuotaRows();
     }
-    if (isSuperAdmin && activeTab === 'admins') {
+    if (isSuperAdmin && (activeTab === 'admins' || activeTab === 'superadmin')) {
       loadAdminMembers();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -297,12 +352,18 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
     try {
       const assignedRole: AdminRole =
         cleanEmail === 'nbrete2013@gmail.com' ? 'super_admin' : newAdminRole;
+      const defaultPerms = roleToPermissionKeys(assignedRole).filter(
+        (k) => assignedRole === 'super_admin' || (k !== 'manage_admins' && k !== 'manage_settings')
+      );
       await setDoc(doc(db, 'admins', cleanUid), {
         email: cleanEmail.slice(0, 120),
         displayName: cleanName.slice(0, 100),
         role: assignedRole,
+        active: true,
+        permissions: defaultPerms,
         addedByEmail: (user.email || 'nbrete2013@gmail.com').slice(0, 120),
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
       await writeAuditLog(db, {
         actorUid: user.uid,
@@ -313,6 +374,12 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
         targetId: cleanUid,
         summary: `Added administrator ${cleanEmail} with role ${assignedRole}.`,
       });
+      void sendTelegramAlert(
+        user,
+        'admin_created',
+        { role: assignedRole, permissionsCount: defaultPerms.length },
+        { dedupeKey: `adm_new_${cleanUid}` }
+      );
       setNewAdminUid('');
       setNewAdminEmail('');
       setNewAdminName('');
@@ -571,6 +638,18 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
           previousValue: req.status,
           newValue: nextStatus,
         }).catch(() => undefined);
+        void sendTelegramAlert(
+          user,
+          'request_decision',
+          {
+            approved: approve,
+            gradeLevel: req.gradeLevel,
+            subjects: req.subjects.slice(0, 6).join(', '),
+            city: req.city,
+            actorRole: effectiveRole,
+          },
+          { dedupeKey: `req_dec_${req.id}_${nextStatus}` }
+        );
       }
       setFeedback(approve ? `Approved parent request for ${req.studentName}.` : `Closed request.`);
       onRefresh();
@@ -750,6 +829,17 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
             relatedId: match.id,
             createdByUid: user.uid,
           });
+          void sendTelegramAlert(
+            user,
+            'tutor_assigned',
+            {
+              assignmentRef: getEffectiveAssignmentRef(match),
+              gradeLevel: match.gradeLevel,
+              city: parentRecord?.city || 'Ethiopia',
+              agreedHourlyRate: match.agreedHourlyRate,
+            },
+            { dedupeKey: `assigned_${match.id}` }
+          );
         }
       }
       setFeedback(`Agreement ${match.id} updated to ${newStatus}.`);
@@ -900,6 +990,30 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
   ).length;
   const telebirrMissing =
     isSuperAdmin && (!agencySettings?.telebirrPhone?.trim() || !agencySettings?.telebirrAccountName?.trim());
+  const sameLocationPairs = findSameLocationPairs(allParents, allTutors, allMatches);
+
+  const handleNotifySameLocationPair = async (pair: (typeof sameLocationPairs)[number]) => {
+    if (!user) return;
+    setNotifyingPairKey(pair.key);
+    const res = await sendTelegramAlert(user, 'same_location_match', {
+      trigger: 'Admin Same-Village Check',
+      city: pair.city,
+      village: pair.matchedLocation,
+      matchCount: 1,
+      sharedSubjects: pair.sharedSubjects.join(', '),
+      gradeLevel: pair.parent.gradeLevel,
+    });
+    setNotifyingPairKey(null);
+    if (res.ok) {
+      setFeedback(`Telegram alert sent for ${pair.matchedLocation} (${pair.city}).`);
+    } else {
+      setFeedback(
+        res.configured === false
+          ? 'Telegram alerts are not configured yet — add TELEGRAM_BOT_TOKEN and TELEGRAM_ADMIN_CHAT_ID in Secrets or Netlify.'
+          : 'Could not send Telegram alert right now. Check Settings → Server-Side Telegram Admin Alerts.'
+      );
+    }
+  };
 
   const appQuery = appSearch.trim().toLowerCase();
   const filteredParents = allParents.filter((p) => {
@@ -969,6 +1083,20 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
 
           {isAdmin && (
             <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/80 rounded-xl border border-slate-200/90 dark:border-slate-800 self-start">
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('superadmin')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
+                    activeTab === 'superadmin'
+                      ? 'bg-[#142C4F] text-[#F2B93B] shadow-xs'
+                      : 'bg-[#142C4F]/10 dark:bg-[#F2B93B]/15 text-[#142C4F] dark:text-[#F2B93B] hover:bg-[#142C4F]/20'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Superadmin</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveTab('applications')}
@@ -982,6 +1110,17 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                 <span className="font-mono-nums text-slate-500 dark:text-slate-400 ml-0.5">
                   ({allParents.length + allTutors.length})
                 </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('home-ops')}
+                className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                  activeTab === 'home-ops'
+                    ? 'bg-[#142C4F] text-[#F2B93B] shadow-xs font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                Home Operations
               </button>
               {perms.canAssignTutors && (
                 <button
@@ -1008,79 +1147,183 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                 Matches{' '}
                 <span className="font-mono-nums text-slate-500 dark:text-slate-400 ml-0.5">({allMatches.length})</span>
               </button>
+              {perms.canVerifyPayments && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('receipts')}
+                  className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                    activeTab === 'receipts'
+                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Receipts{' '}
+                  <span className="font-mono-nums text-amber-700 dark:text-amber-400 ml-0.5">
+                    ({allReceipts.filter((r) => r.status === 'pending_verification' || r.status === 'receipt_uploaded').length})
+                  </span>
+                </button>
+              )}
+              {perms.canManageComplaints && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('complaints')}
+                  className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                    activeTab === 'complaints'
+                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Complaints{' '}
+                  <span className="font-mono-nums text-slate-500 dark:text-slate-400 ml-0.5">
+                    ({allComplaints.filter((c) => ['open', 'submitted', 'under_review', 'under_investigation', 'awaiting_response'].includes(c.status)).length})
+                  </span>
+                </button>
+              )}
+              {perms.canManageCourses && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('courses')}
+                  className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                    activeTab === 'courses'
+                      ? 'bg-amber-400 text-[#0F172A] shadow-xs font-bold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Online Courses
+                </button>
+              )}
+              {perms.canVerifyTeachers && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('exams')}
+                  className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap inline-flex items-center gap-1.5 ${
+                    activeTab === 'exams'
+                      ? 'bg-[#1D4ED8] text-white shadow-xs font-bold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  English Entrance Examination
+                  {examUnreadCount > 0 && (
+                    <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+                      {examUnreadCount}
+                    </span>
+                  )}
+                </button>
+              )}
+              {perms.canVerifyPayments && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('sub-payments')}
+                  className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                    activeTab === 'sub-payments'
+                      ? 'bg-emerald-700 text-white shadow-xs font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Pending Payments
+                </button>
+              )}
+              {perms.canViewReports && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('sub-finance')}
+                  className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                    activeTab === 'sub-finance'
+                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Sub. Finance
+                </button>
+              )}
+              {perms.canManageCourses && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('free-resources')}
+                  className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                    activeTab === 'free-resources'
+                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Free Resources
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setActiveTab('receipts')}
+                onClick={() => setActiveTab('academic-reports')}
                 className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
-                  activeTab === 'receipts'
+                  activeTab === 'academic-reports'
                     ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                Receipts{' '}
-                <span className="font-mono-nums text-amber-700 dark:text-amber-400 ml-0.5">
-                  ({allReceipts.filter((r) => r.status === 'pending_verification' || r.status === 'receipt_uploaded').length})
-                </span>
+                Academic Reports
               </button>
+              {perms.canManageComplaints && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('feedback')}
+                  className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                    activeTab === 'feedback'
+                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  Feedback
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setActiveTab('complaints')}
+                onClick={() => setActiveTab('referrals')}
                 className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
-                  activeTab === 'complaints'
+                  activeTab === 'referrals'
                     ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                Complaints{' '}
-                <span className="font-mono-nums text-slate-500 dark:text-slate-400 ml-0.5">
-                  ({allComplaints.filter((c) => ['open', 'submitted', 'under_review', 'under_investigation', 'awaiting_response'].includes(c.status)).length})
-                </span>
+                Referrals
               </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('courses')}
-                className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
-                  activeTab === 'courses'
-                    ? 'bg-amber-400 text-[#0F172A] shadow-xs font-bold'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                Online Courses
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('analytics')}
-                className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
-                  activeTab === 'analytics'
-                    ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {t.adminAnalyticsTab}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('promos')}
-                className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
-                  activeTab === 'promos'
-                    ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {t.adminPromosTab}{' '}
-                <span className="font-mono-nums text-slate-500 dark:text-slate-400 ml-0.5">({promoCodes.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('quotas')}
-                className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
-                  activeTab === 'quotas'
-                    ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {t.adminQuotasTab}
-              </button>
+              {perms.canViewReports && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('analytics')}
+                  className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                    activeTab === 'analytics'
+                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {t.adminAnalyticsTab}
+                </button>
+              )}
+              {perms.canManagePromos && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('promos')}
+                  className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                    activeTab === 'promos'
+                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {t.adminPromosTab}{' '}
+                  <span className="font-mono-nums text-slate-500 dark:text-slate-400 ml-0.5">({promoCodes.length})</span>
+                </button>
+              )}
+              {perms.canManageQuotas && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('quotas')}
+                  className={`px-3 py-2 text-xs font-medium rounded-lg transition-all whitespace-nowrap ${
+                    activeTab === 'quotas'
+                      ? 'bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100 shadow-xs font-semibold'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {t.adminQuotasTab}
+                </button>
+              )}
               {perms.canViewAuditLogs && (
                 <button
                   type="button"
@@ -1237,6 +1480,7 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
           <div className="space-y-8">
             {/* Admin Action Center ("Needs Attention") */}
             {(telebirrMissing ||
+              sameLocationPairs.length > 0 ||
               pendingReviewsCount > 0 ||
               pendingReceiptsCount > 0 ||
               activeComplaintsCount > 0 ||
@@ -1247,6 +1491,24 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>Needs Attention:</span>
                 </span>
+                {sameLocationPairs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('applications');
+                      setTimeout(() => {
+                        const el = document.getElementById('same-location-alerts');
+                        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }, 50);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer"
+                  >
+                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {sameLocationPairs.length} Same-Village Match{sameLocationPairs.length === 1 ? '' : 'es'}
+                    </span>
+                  </button>
+                )}
                 {telebirrMissing && (
                   <button
                     type="button"
@@ -1350,6 +1612,79 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
 
             {activeTab === 'applications' ? (
               <div className="space-y-4">
+                {sameLocationPairs.length > 0 && (
+                  <div
+                    id="same-location-alerts"
+                    className="bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-800/70 rounded-2xl p-4 sm:p-5 space-y-3 scroll-mt-24"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <h3 className="font-display text-sm sm:text-base font-bold text-emerald-950 dark:text-emerald-200 flex items-center gap-2">
+                          <MapPin className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
+                          <span>Same-Location (Village) Matches ({sameLocationPairs.length})</span>
+                        </h3>
+                        <p className="text-xs text-emerald-800/80 dark:text-emerald-300/80">
+                          Parent requests and tutors located in the same city and village/sub-city that are not yet matched.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                      {sameLocationPairs.slice(0, 8).map((pair) => (
+                        <div
+                          key={pair.key}
+                          className="bg-white dark:bg-[#111827] border border-emerald-200/80 dark:border-emerald-800/60 rounded-xl p-3.5 flex flex-col justify-between gap-3"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200">
+                                <MapPin className="w-3 h-3" />
+                                {pair.matchedLocation} · {pair.city}
+                              </span>
+                              {pair.sharedSubjects.length > 0 && (
+                                <span className="text-[11px] font-semibold text-[#1D4ED8] dark:text-blue-300">
+                                  {pair.sharedSubjects.length} shared subject{pair.sharedSubjects.length === 1 ? '' : 's'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-slate-800 dark:text-slate-100 leading-relaxed">
+                              <span className="font-semibold">Parent/Student:</span>{' '}
+                              {pair.parent.studentName || pair.parent.parentFirstName} ({formatGradeLabel(pair.parent.gradeLevel, lang)}) ·{' '}
+                              {pair.parent.subjects.slice(0, 2).join(', ')}
+                            </div>
+                            <div className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                              <span className="font-semibold">Tutor:</span>{' '}
+                              {pair.tutor.fullName} ({pair.tutor.experienceYears} yrs · {pair.tutor.hourlyRateMin}-{pair.tutor.hourlyRateMax} ETB/hr)
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReplacementParentId(pair.parent.id);
+                                setActiveTab('assign');
+                              }}
+                              className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-[#1D4ED8] text-white hover:bg-[#1E40AF] transition-colors cursor-pointer"
+                            >
+                              Assign Tutor
+                            </button>
+                            <button
+                              type="button"
+                              disabled={notifyingPairKey === pair.key}
+                              onClick={() => void handleNotifySameLocationPair(pair)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-[#229ED9]/10 text-[#1d87ba] dark:text-sky-300 border border-[#229ED9]/30 hover:bg-[#229ED9]/20 disabled:opacity-50 transition-colors cursor-pointer"
+                            >
+                              <Send className="w-3 h-3" />
+                              <span>{notifyingPairKey === pair.key ? 'Sending...' : 'Alert Telegram'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="bg-white dark:bg-[#111827] border border-slate-200/90 dark:border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="relative flex-1 max-w-md">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -2095,6 +2430,15 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
               </div>
             ) : null}
 
+            {activeTab === 'home-ops' && (
+              <AdminHomeOperationsPanel
+                allParents={allParents}
+                allTutors={allTutors}
+                allMatches={allMatches}
+                allSessionLogs={allSessionLogs}
+              />
+            )}
+
             {activeTab === 'assign' && user && (
               <AdminAssignTutorPanel
                 user={user}
@@ -2140,20 +2484,54 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
               />
             )}
 
+            {isSuperAdmin && activeTab === 'superadmin' && user && (
+              <SuperadminSection
+                user={user}
+                isSuperAdmin={isSuperAdmin}
+                effectiveRole={effectiveRole}
+                adminMembers={adminMembers}
+                loadingAdmins={loadingAdmins}
+                onReloadAdmins={loadAdminMembers}
+                allParents={allParents}
+                allTutors={allTutors}
+                allMatches={allMatches}
+                allSessionLogs={allSessionLogs}
+                allReceipts={allReceipts}
+                allComplaints={allComplaints}
+                promoCodes={promoCodes}
+                auditLogs={auditLogs}
+                agencySettings={agencySettings}
+                onSettingsSaved={onSettingsSaved}
+                onRefresh={onRefresh}
+                onNavigateTab={(tab) => setActiveTab(tab)}
+              />
+            )}
+
             {activeTab === 'audit' && perms.canViewAuditLogs && (
               <AuditLogPanel logs={auditLogs} />
             )}
 
             {activeTab === 'settings' && isSuperAdmin && user && (
-              <AgencySettingsPanel
-                user={user}
-                isSuperAdmin={isSuperAdmin}
-                settings={agencySettings}
-                onSaved={(next) => {
-                  onSettingsSaved?.(next);
-                  onRefresh();
-                }}
-              />
+              <div className="space-y-6">
+                <AgencySettingsPanel
+                  user={user}
+                  isSuperAdmin={isSuperAdmin}
+                  settings={agencySettings}
+                  onSaved={(next) => {
+                    onSettingsSaved?.(next);
+                    onRefresh();
+                  }}
+                />
+                <TelegramPreferencesCard
+                  user={user}
+                  isSuperAdmin={isSuperAdmin}
+                  settings={agencySettings}
+                  onSaved={(next) => {
+                    onSettingsSaved?.(next);
+                    onRefresh();
+                  }}
+                />
+              </div>
             )}
 
             {activeTab === 'courses' && (
@@ -2163,6 +2541,39 @@ export const AdminPortalSection: React.FC<AdminPortalSectionProps> = ({
                 isAdmin={isAdmin}
                 onRefresh={onRefresh}
               />
+            )}
+
+            {activeTab === 'exams' && user && (
+              <AdminExamDashboard
+                user={user}
+                isSuperAdmin={isSuperAdmin}
+                onUnreadCountChange={setExamUnreadCount}
+                onTeacherStatusChanged={onRefresh}
+              />
+            )}
+
+            {activeTab === 'sub-payments' && user && (
+              <PendingSubscriptionPaymentsTab user={user} />
+            )}
+
+            {activeTab === 'sub-finance' && (
+              <SubscriptionFinanceReportTab />
+            )}
+
+            {activeTab === 'free-resources' && user && (
+              <ManageFreeResourcesTab user={user} />
+            )}
+
+            {activeTab === 'academic-reports' && user && (
+              <AcademicPerformancePanel user={user} isAdmin={isAdmin} lang={lang} />
+            )}
+
+            {activeTab === 'feedback' && (
+              <LearnerFeedbackAdminTab />
+            )}
+
+            {activeTab === 'referrals' && (
+              <ReferralsAdminTab />
             )}
 
             {activeTab === 'analytics' && (

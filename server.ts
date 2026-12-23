@@ -1729,6 +1729,1163 @@ async function createApp() {
     }
   });
 
+  // ===== SERVER-SIDE TELEGRAM ADMIN ALERTS (NO SECRETS IN CLIENT, NO PII SENT) =====
+  const ALLOWED_TELEGRAM_EVENTS = new Set([
+    'parent_request',
+    'tutor_application',
+    'request_decision',
+    'tutor_assigned',
+    'tutor_assignment_response',
+    'progress_report',
+    'attendance_updated',
+    'receipt_uploaded',
+    'match_proposed',
+    'complaint_submitted',
+    'feedback_submitted',
+    'admin_created',
+    'admin_activity',
+    'same_location_match',
+    'exam_submitted',
+    'learner_feedback',
+    'subscription_payment',
+    'trial_completed',
+    'online_tutoring_request',
+    'referral_registered',
+    'test',
+  ]);
+  const telegramRateByUid = new Map<string, number[]>();
+  const telegramDedupeCache = new Map<string, number>();
+  let telegramPrefsCache: { fetchedAt: number; enabled: boolean; prefs: Record<string, boolean> } | null = null;
+  let lastTelegramTestAtMs = 0;
+
+  function isDuplicateTelegramAlert(key: string): boolean {
+    if (!key) return false;
+    const now = Date.now();
+    if (telegramDedupeCache.size > 500) {
+      for (const [k, exp] of telegramDedupeCache.entries()) {
+        if (exp <= now) telegramDedupeCache.delete(k);
+      }
+    }
+    const existingExp = telegramDedupeCache.get(key);
+    if (existingExp && existingExp > now) return true;
+    telegramDedupeCache.set(key, now + 5 * 60 * 1000);
+    return false;
+  }
+
+  async function isTelegramEventEnabled(eventType: string, bearerToken: string): Promise<boolean> {
+    if (eventType === 'test') return true;
+    const now = Date.now();
+    if (telegramPrefsCache && now - telegramPrefsCache.fetchedAt < 30_000) {
+      if (!telegramPrefsCache.enabled) return false;
+      return telegramPrefsCache.prefs[eventType] !== false;
+    }
+    const projectId = (process.env.VITE_FIREBASE_PROJECT_ID || process.env.GOOGLE_CLOUD_PROJECT || 'analytical-alcove-3bpf3').trim();
+    const dbId = (process.env.VITE_FIREBASE_DATABASE_ID || 'ai-studio-90259f8e-e54f-42a3-a4b8-2cb34a5e3b52').trim();
+    if (!bearerToken) return true;
+    try {
+      const restUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(dbId)}/documents/agencySettings/config`;
+      const cfgRes = await fetch(restUrl, {
+        headers: { Authorization: `Bearer ${bearerToken}` },
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!cfgRes.ok) return true;
+      const cfgJson = (await cfgRes.json()) as {
+        fields?: {
+          telegramAlertsEnabled?: { booleanValue?: boolean };
+          telegramNotificationPrefs?: { mapValue?: { fields?: Record<string, { booleanValue?: boolean }> } };
+        };
+      };
+      const enabled = cfgJson.fields?.telegramAlertsEnabled?.booleanValue !== false;
+      const prefs: Record<string, boolean> = {};
+      const rawMap = cfgJson.fields?.telegramNotificationPrefs?.mapValue?.fields || {};
+      for (const [k, v] of Object.entries(rawMap)) {
+        if (typeof v?.booleanValue === 'boolean') prefs[k] = v.booleanValue;
+      }
+      telegramPrefsCache = { fetchedAt: now, enabled, prefs };
+      if (!enabled) return false;
+      return prefs[eventType] !== false;
+    } catch {
+      return true;
+    }
+  }
+
+  function escapeTelegramHtml(raw: unknown): string {
+    return String(raw ?? '')
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function safePositiveIntStr(val: unknown): string {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0) return '0';
+    return String(Math.round(Math.min(n, 1_000_000)));
+  }
+
+  function isTelegramConfigValid(): { hasToken: boolean; hasChatId: boolean; botToken: string; chatId: string } {
+    const botToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+    const chatId = (process.env.TELEGRAM_ADMIN_CHAT_ID || '').trim();
+    const hasToken = botToken.length > 10;
+    const hasChatId = /^-?\d{5,20}$/.test(chatId) || /^@[a-zA-Z0-9_]{5,64}$/.test(chatId);
+    return { hasToken, hasChatId, botToken, chatId };
+  }
+
+  function checkTelegramRateLimit(uid: string): boolean {
+    const now = Date.now();
+    const windowStart = now - 60_000;
+    const recent = (telegramRateByUid.get(uid) || []).filter((ts) => ts > windowStart);
+    if (recent.length >= 5) {
+      telegramRateByUid.set(uid, recent);
+      return false;
+    }
+    recent.push(now);
+    telegramRateByUid.set(uid, recent);
+    return true;
+  }
+
+  function buildTelegramAlertHtml(
+    eventType: string,
+    summaryRaw: unknown,
+    actorEmail: string
+  ): string | null {
+    const d = (summaryRaw && typeof summaryRaw === 'object' ? summaryRaw : {}) as Record<string, unknown>;
+    const stamp = new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+    const lines: string[] = [];
+
+    if (eventType === 'parent_request') {
+      lines.push('<b>New Parent Tutor Request</b>');
+      lines.push(`Grade: ${escapeTelegramHtml(sanitizeString(d.gradeLevel, 24) || 'Not specified')}`);
+      lines.push(`Subjects: ${escapeTelegramHtml(sanitizeString(d.subjects, 140) || 'Not specified')}`);
+      const subCity = sanitizeString(d.subCity, 60);
+      lines.push(`Location: ${escapeTelegramHtml(sanitizeString(d.city, 60) || 'Ethiopia')}${subCity ? ` — ${escapeTelegramHtml(subCity)}` : ''}`);
+      lines.push(`Mode: ${d.tutoringMethod === 'online' ? 'Online 1-to-1 (0% fee)' : 'Home-to-Home'}`);
+      const min = safePositiveIntStr(d.budgetMin);
+      const max = safePositiveIntStr(d.budgetMax);
+      if (Number(max) > 0) lines.push(`Budget: ${min}–${max} ETB/hr`);
+    } else if (eventType === 'tutor_application') {
+      lines.push('<b>New Tutor Application</b>');
+      lines.push(`Subjects: ${escapeTelegramHtml(sanitizeString(d.subjects, 140) || 'Not specified')}`);
+      lines.push(`City: ${escapeTelegramHtml(sanitizeString(d.city, 60) || 'Ethiopia')}`);
+      lines.push(`Mode: ${escapeTelegramHtml(sanitizeString(d.tutoringMode, 20) || 'both')}`);
+      lines.push(`Experience: ${safePositiveIntStr(d.experienceYears)} yrs`);
+      lines.push(`Grades covered: ${safePositiveIntStr(d.gradesCount)}`);
+    } else if (eventType === 'receipt_uploaded') {
+      lines.push('<b>Telebirr Receipt Uploaded (Manual Review)</b>');
+      lines.push(`Role: ${d.payerRole === 'tutor' ? 'Tutor' : 'Parent'}`);
+      lines.push(`Amount: ${safePositiveIntStr(d.amountPaidEtb)} ETB (expected ${safePositiveIntStr(d.expectedAmountEtb)} ETB)`);
+      const assignmentRef = sanitizeString(d.assignmentRef, 40);
+      if (assignmentRef) lines.push(`Assignment: ${escapeTelegramHtml(assignmentRef)}`);
+      const refHint = sanitizeString(d.refHint, 16);
+      if (refHint) lines.push(`Ref hint: ${escapeTelegramHtml(refHint)}`);
+      lines.push('Open Admin → Receipt Verification to review the screenshot.');
+    } else if (eventType === 'match_proposed') {
+      lines.push(d.isTrial ? '<b>New Trial Lesson Proposal</b>' : '<b>New Match Proposal</b>');
+      lines.push(`Grade: ${escapeTelegramHtml(sanitizeString(d.gradeLevel, 24) || 'Not specified')}`);
+      lines.push(`Rate: ${safePositiveIntStr(d.agreedHourlyRate)} ETB/hr`);
+      lines.push(`Proposed by: ${escapeTelegramHtml(sanitizeString(d.proposedByRole, 20) || 'member')}`);
+    } else if (eventType === 'complaint_submitted') {
+      lines.push('<b>New Complaint / Replacement Request</b>');
+      lines.push(`Role: ${escapeTelegramHtml(sanitizeString(d.reporterRole, 20) || 'member')}`);
+      lines.push(`Category: ${escapeTelegramHtml(sanitizeString(d.category, 40) || 'general')}`);
+      lines.push(`Subject: ${escapeTelegramHtml(sanitizeString(d.subject, 120) || 'Request submitted')}`);
+    } else if (eventType === 'same_location_match') {
+      lines.push('<b>Same-Location (Village) Match Found!</b>');
+      lines.push(`Trigger: ${escapeTelegramHtml(sanitizeString(d.trigger, 60) || 'New registration')}`);
+      const loc = sanitizeString(d.village, 80);
+      lines.push(`Location: ${escapeTelegramHtml(sanitizeString(d.city, 60) || 'Ethiopia')}${loc ? ` — ${escapeTelegramHtml(loc)}` : ''}`);
+      lines.push(`Matching ${d.trigger === 'New Tutor Application' ? 'parent request(s)' : 'tutor(s)'}: ${safePositiveIntStr(d.matchCount)}`);
+      const shared = sanitizeString(d.sharedSubjects, 140);
+      if (shared) lines.push(`Shared subjects: ${escapeTelegramHtml(shared)}`);
+      const grade = sanitizeString(d.gradeLevel, 24);
+      if (grade) lines.push(`Grade: ${escapeTelegramHtml(grade)}`);
+      lines.push('Open Admin → Applications / Assign Tutor to review and connect them.');
+    } else if (eventType === 'exam_submitted') {
+      lines.push('<b>Birhan Tutors – New Examination Result</b>');
+      lines.push(`Teacher: ${escapeTelegramHtml(sanitizeString(d.teacherName, 100) || 'Applicant')}`);
+      lines.push(`Teacher ID: ${escapeTelegramHtml(sanitizeString(d.tutorId, 60) || '-')}`);
+      lines.push(`Subject: ${escapeTelegramHtml(sanitizeString(d.subject, 120) || '-')}`);
+      lines.push(`Location: ${escapeTelegramHtml(sanitizeString(d.location, 100) || '-')}`);
+      lines.push(`Self-Introduction: ${safePositiveIntStr(d.selfIntroScore)}/10`);
+      lines.push(`Grammar: ${safePositiveIntStr(d.grammarScore)}/30`);
+      lines.push(`Reading: ${safePositiveIntStr(d.readingScore)}/20`);
+      lines.push(`Writing: ${safePositiveIntStr(d.writingScore)}/10`);
+      lines.push(`Listening: ${safePositiveIntStr(d.listeningScore)}/30`);
+      lines.push(`<b>Total Score: ${safePositiveIntStr(d.totalScore)}/100</b>`);
+      lines.push(`Performance: ${escapeTelegramHtml(sanitizeString(d.classification, 32) || 'Manual Review')}`);
+      lines.push(`Recommendation: ${escapeTelegramHtml(sanitizeString(d.aiRecommendation, 160) || 'Admin review required')}`);
+      lines.push('Open Admin → English Entrance Examination to review answers and decide.');
+    } else if (eventType === 'learner_feedback') {
+      lines.push('<b>New Learner Feedback Submitted</b>');
+      lines.push(`Category: ${escapeTelegramHtml(sanitizeString(d.category, 40) || 'suggestion')}`);
+      const grade = sanitizeString(d.gradeLevel, 24);
+      if (grade) lines.push(`Grade: ${escapeTelegramHtml(grade)}`);
+      lines.push(`Rating: ${safePositiveIntStr(d.rating)}/5`);
+      lines.push('Open Admin → Feedback to read and respond.');
+    } else if (eventType === 'subscription_payment') {
+      lines.push('<b>Online Subscription Receipt Uploaded (Manual Review)</b>');
+      lines.push(`Amount: ${safePositiveIntStr(d.amountPaidEtb)} ETB (expected ${safePositiveIntStr(d.expectedAmountEtb)} ETB)`);
+      const refHint = sanitizeString(d.refHint, 16);
+      if (refHint) lines.push(`Ref hint: ${escapeTelegramHtml(refHint)}`);
+      if (d.duplicateRefWarning) lines.push('<b>Warning:</b> Possible duplicate transaction reference.');
+      lines.push('Open Admin → Pending Payments to verify the Telebirr screenshot.');
+    } else if (eventType === 'trial_completed') {
+      lines.push('<b>Online Tutoring 3-Day Free Trial Ended</b>');
+      lines.push(`Role: ${escapeTelegramHtml(sanitizeString(d.role, 20) || 'learner')}`);
+      lines.push('User prompted to submit 50 ETB manual Telebirr payment to continue.');
+    } else if (eventType === 'online_tutoring_request') {
+      lines.push('<b>New Online Tutoring Request</b>');
+      lines.push(`Grade: ${escapeTelegramHtml(sanitizeString(d.gradeLevel, 24) || 'Not specified')}`);
+      lines.push(`Subject: ${escapeTelegramHtml(sanitizeString(d.subject, 80) || 'General')}`);
+    } else if (eventType === 'referral_registered') {
+      lines.push('<b>New Referral Registration</b>');
+      lines.push(`Code: ${escapeTelegramHtml(sanitizeString(d.referralCode, 24) || 'REF')}`);
+      lines.push('Open Admin → Referrals to monitor activity.');
+    } else if (eventType === 'request_decision') {
+      lines.push(`<b>Home Tutoring Request ${d.approved ? 'Approved' : 'Closed / Rejected'}</b>`);
+      lines.push(`Grade: ${escapeTelegramHtml(sanitizeString(d.gradeLevel, 24) || 'Not specified')}`);
+      lines.push(`Subjects: ${escapeTelegramHtml(sanitizeString(d.subjects, 140) || 'Not specified')}`);
+      lines.push(`City: ${escapeTelegramHtml(sanitizeString(d.city, 60) || 'Ethiopia')}`);
+      lines.push(`Updated by: ${escapeTelegramHtml(sanitizeString(d.actorRole, 40) || 'admin')}`);
+    } else if (eventType === 'tutor_assigned') {
+      lines.push('<b>Tutor Assigned to Family</b>');
+      lines.push(`Assignment Ref: ${escapeTelegramHtml(sanitizeString(d.assignmentRef, 40) || 'Pending')}`);
+      lines.push(`Grade: ${escapeTelegramHtml(sanitizeString(d.gradeLevel, 24) || 'Not specified')}`);
+      lines.push(`City: ${escapeTelegramHtml(sanitizeString(d.city, 60) || 'Ethiopia')}`);
+      lines.push(`Rate: ${safePositiveIntStr(d.agreedHourlyRate)} ETB/hr`);
+    } else if (eventType === 'tutor_assignment_response') {
+      lines.push(`<b>Tutor ${d.accepted ? 'Accepted' : 'Declined'} Assignment</b>`);
+      lines.push(`Assignment Ref: ${escapeTelegramHtml(sanitizeString(d.assignmentRef, 40) || 'Pending')}`);
+      lines.push(`Grade: ${escapeTelegramHtml(sanitizeString(d.gradeLevel, 24) || 'Not specified')}`);
+      lines.push(`Mode: ${d.tutoringMethod === 'online' ? 'Online 1-to-1' : 'Home-to-Home'}`);
+    } else if (eventType === 'attendance_updated') {
+      lines.push('<b>Lesson Attendance Updated</b>');
+      lines.push(`Status: ${escapeTelegramHtml(sanitizeString(d.attendanceStatus, 24) || 'present')}`);
+      lines.push(`Grade: ${escapeTelegramHtml(sanitizeString(d.gradeLevel, 24) || 'Not specified')}`);
+      lines.push(`Hours: ${escapeTelegramHtml(String(Number(d.hours) || 0))}`);
+      lines.push(`Confirmed by parent: ${d.parentConfirmed ? 'Yes' : 'Pending'}`);
+    } else if (eventType === 'progress_report') {
+      lines.push('<b>New Student Progress Report Submitted</b>');
+      lines.push(`Grade: ${escapeTelegramHtml(sanitizeString(d.gradeLevel, 24) || 'Not specified')}`);
+      lines.push(`Homework status: ${escapeTelegramHtml(sanitizeString(d.homeworkStatus, 24) || 'none')}`);
+      if (d.subjectCount) lines.push(`Subjects recorded: ${safePositiveIntStr(d.subjectCount)}`);
+      if (d.averageScore !== undefined) lines.push(`Average score: ${safePositiveIntStr(d.averageScore)}/100`);
+    } else if (eventType === 'feedback_submitted') {
+      lines.push('<b>New Home Tutoring Feedback / Review</b>');
+      lines.push(`Role: ${escapeTelegramHtml(sanitizeString(d.reporterRole, 20) || 'parent')}`);
+      if (d.rating) lines.push(`Rating: ${safePositiveIntStr(d.rating)}/5`);
+      if (d.gradeLevel) lines.push(`Grade: ${escapeTelegramHtml(sanitizeString(d.gradeLevel, 24))}`);
+    } else if (eventType === 'admin_created') {
+      lines.push('<b>New Administrator Account Created</b>');
+      lines.push(`Role: ${escapeTelegramHtml(sanitizeString(d.role, 40) || 'admin')}`);
+      lines.push(`Permissions enabled: ${safePositiveIntStr(d.permissionsCount)}`);
+      lines.push(`Created by: ${escapeTelegramHtml(sanitizeString(actorEmail, 100) || 'Super Admin')}`);
+    } else if (eventType === 'admin_activity') {
+      lines.push('<b>Important Administrative Activity</b>');
+      lines.push(`Action: ${escapeTelegramHtml(sanitizeString(d.action, 60) || 'settings_updated')}`);
+      lines.push(`Area: ${escapeTelegramHtml(sanitizeString(d.area, 60) || 'governance')}`);
+      lines.push(`By: ${escapeTelegramHtml(sanitizeString(actorEmail, 100) || 'admin')}`);
+    } else if (eventType === 'test') {
+      lines.push('<b>Birhan Tutors — Telegram Test Alert</b>');
+      lines.push('Server-side alerts are connected and working.');
+      lines.push(`Triggered by: ${escapeTelegramHtml(sanitizeString(actorEmail, 100) || 'Super Admin')}`);
+    } else {
+      return null;
+    }
+
+    lines.push('');
+    lines.push('<i>Privacy note: Children names, exact residential addresses, Fayda IDs, CVs, phone numbers, and receipt images are never sent to Telegram.</i>');
+    lines.push(`<i>${escapeTelegramHtml(stamp)}</i>`);
+    return lines.join('\n');
+  }
+
+  async function verifyBearerSuperAdmin(req: Request, res: Response): Promise<{ uid: string; email: string } | null> {
+    const authHeader =
+      typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+    const idToken = authHeader.startsWith('Bearer ')
+      ? authHeader.slice('Bearer '.length).trim()
+      : '';
+    if (!idToken) {
+      res.status(401).json({ error: 'Admin sign-in required.' });
+      return null;
+    }
+    const adminApp = getFirebaseAdminApp();
+    if (!adminApp) {
+      res.status(503).json({ error: 'Authentication verification is unavailable on server.' });
+      return null;
+    }
+    try {
+      const decoded = await getAdminAuth(adminApp).verifyIdToken(idToken);
+      const email = (decoded?.email || '').toLowerCase();
+      if (!decoded?.uid || email !== ADMIN_EMAIL || decoded.email_verified !== true) {
+        res.status(403).json({ error: 'Only the verified Super Admin can access Telegram alert controls.' });
+        return null;
+      }
+      return { uid: decoded.uid, email };
+    } catch {
+      res.status(401).json({ error: 'Your admin session is invalid or expired.' });
+      return null;
+    }
+  }
+
+  app.get('/api/notify/telegram/status', async (req: Request, res: Response) => {
+    const admin = await verifyBearerSuperAdmin(req, res);
+    if (!admin) return;
+    const { hasToken, hasChatId } = isTelegramConfigValid();
+    res.json({
+      configured: hasToken && hasChatId,
+      hasToken,
+      hasChatId,
+    });
+  });
+
+  app.post('/api/notify/telegram', async (req: Request, res: Response) => {
+    const body = req.body as Record<string, unknown> | undefined;
+    const eventType = sanitizeString(body?.eventType, 32);
+
+    if (!ALLOWED_TELEGRAM_EVENTS.has(eventType)) {
+      res.status(400).json({ error: 'Unsupported Telegram alert event type.' });
+      return;
+    }
+
+    let caller: { uid: string; email: string } | null = null;
+    if (eventType === 'test') {
+      caller = await verifyBearerSuperAdmin(req, res);
+      if (!caller) return;
+      const now = Date.now();
+      if (now - lastTelegramTestAtMs < 15_000) {
+        res.status(429).json({ error: 'Please wait a few seconds before sending another test alert.' });
+        return;
+      }
+      lastTelegramTestAtMs = now;
+    } else {
+      caller = await verifyBearerUser(req, res);
+      if (!caller) return;
+    }
+
+    const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization.trim() : '';
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+    const dedupeKey = sanitizeString(body?.dedupeKey, 120);
+    if (eventType !== 'test' && dedupeKey && isDuplicateTelegramAlert(`${eventType}:${caller.uid}:${dedupeKey}`)) {
+      res.json({ ok: true, skipped: true, duplicate: true });
+      return;
+    }
+
+    const enabledForEvent = await isTelegramEventEnabled(eventType, bearerToken);
+    if (!enabledForEvent) {
+      res.json({ ok: true, skipped: true, disabledBySetting: true });
+      return;
+    }
+
+    if (!checkTelegramRateLimit(caller.uid)) {
+      res.status(429).json({ error: 'Too many alert requests. Please wait a minute.' });
+      return;
+    }
+
+    const { hasToken, hasChatId, botToken, chatId } = isTelegramConfigValid();
+    if (!hasToken || !hasChatId) {
+      res.status(503).json({
+        ok: false,
+        configured: false,
+        error: 'Telegram alerts are not configured yet (set TELEGRAM_BOT_TOKEN and TELEGRAM_ADMIN_CHAT_ID on server).',
+      });
+      return;
+    }
+
+    const textHtml = buildTelegramAlertHtml(eventType, body?.summary, caller.email);
+    if (!textHtml) {
+      res.status(400).json({ error: 'Could not format alert message.' });
+      return;
+    }
+
+    try {
+      const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: textHtml,
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+        }),
+        signal: AbortSignal.timeout(7000),
+      });
+      const tgData = (await tgRes.json().catch(() => ({}))) as { ok?: boolean };
+      if (!tgRes.ok || !tgData.ok) {
+        res.status(502).json({
+          ok: false,
+          configured: true,
+          error: 'Telegram rejected the alert. Verify bot token, chat ID, and that the bot was started or added as channel admin.',
+        });
+        return;
+      }
+      res.json({ ok: true, configured: true });
+    } catch {
+      res.status(502).json({
+        ok: false,
+        configured: true,
+        error: 'Could not reach Telegram right now.',
+      });
+    }
+  });
+
+  // ===== ENGLISH TEACHER ENTRANCE EXAMINATION SERVER APIS (ZERO-TRUST SEALED VAULT) =====
+  const EXAM_EPHEMERAL_FALLBACK_KEY = crypto.randomBytes(32);
+  const EXAM_GRAMMAR_SKILLS = [
+    'English Tenses',
+    'Subject-Verb Agreement',
+    'Prepositions',
+    'Articles',
+    'Active & Passive Voice',
+    'Reported Speech',
+    'Conditional Sentences',
+    'Sentence Correction',
+    'Pronouns',
+    'Vocabulary',
+  ];
+  const EXAM_READING_TOPICS = [
+    'Education and digital literacy in modern classrooms',
+    'Technology-enhanced formative assessment for students',
+    'Active and differentiated teaching methods',
+    'Effective school management and teacher collaboration',
+    'Parent-teacher communication for student success',
+    'Environmental protection education in Ethiopian schools',
+    'Continuous professional development for educators',
+  ];
+  const EXAM_WRITING_TOPICS = [
+    'The importance of technology in education.',
+    'The responsibilities of a good teacher.',
+    'How to improve student performance.',
+    'The importance of online learning.',
+    'How to support students with different learning needs.',
+    'Why effective classroom communication builds student confidence.',
+    'The value of daily reading habits for young learners.',
+  ];
+  const EXAM_LISTENING_TOPICS = [
+    'A head teacher explaining strategies to motivate struggling learners',
+    'An educational workshop on balancing textbooks and interactive learning',
+    'A school coordinator describing a successful reading club initiative',
+    'A discussion on helping students prepare calmly for national exams',
+    'A mentor giving advice on classroom management and positive feedback',
+    'A brief talk on how environmental projects teach teamwork at school',
+  ];
+
+  function getExamVaultKey(): Buffer {
+    const explicit = (process.env.EXAM_SIGNING_SECRET || '').trim();
+    if (explicit.length >= 16) {
+      return crypto.createHash('sha256').update(explicit).digest();
+    }
+    const gemKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (gemKey.length >= 16) {
+      return crypto.createHash('sha256').update(`birhan-exam-vault::${gemKey}`).digest();
+    }
+    return EXAM_EPHEMERAL_FALLBACK_KEY;
+  }
+
+  function sealExamVault(payload: Record<string, unknown>): string {
+    const key = getExamVaultKey();
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const plaintext = Buffer.from(JSON.stringify(payload), 'utf8');
+    const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return `${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
+  }
+
+  function unsealExamVault(sealed: unknown): Record<string, unknown> | null {
+    if (typeof sealed !== 'string' || sealed.length < 20 || sealed.length > 40000) return null;
+    const parts = sealed.split('.');
+    if (parts.length !== 3) return null;
+    try {
+      const key = getExamVaultKey();
+      const iv = Buffer.from(parts[0], 'base64url');
+      const tag = Buffer.from(parts[1], 'base64url');
+      const ciphertext = Buffer.from(parts[2], 'base64url');
+      if (iv.length !== 12 || tag.length !== 16) return null;
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+      decipher.setAuthTag(tag);
+      const decoded = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+      return JSON.parse(decoded) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }
+
+  function examClampInt(val: unknown, min: number, max: number): number {
+    const n = Math.round(Number(val));
+    if (!Number.isFinite(n)) return min;
+    return Math.max(min, Math.min(max, n));
+  }
+
+  function examClampHalf(val: unknown, min: number, max: number): number {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return min;
+    return Math.max(min, Math.min(max, Math.round(n * 10) / 10));
+  }
+
+  function examShuffleArray<T>(items: T[]): T[] {
+    const copy = [...items];
+    for (let i = copy.length - 1; i > 0; i -= 1) {
+      const j = crypto.randomInt(0, i + 1);
+      const tmp = copy[i];
+      copy[i] = copy[j];
+      copy[j] = tmp;
+    }
+    return copy;
+  }
+
+  function examShuffleOptions(
+    optionsRaw: unknown,
+    correctIndexRaw: unknown
+  ): { options: [string, string, string, string]; correctIndex: number } {
+    const arr = Array.isArray(optionsRaw) ? optionsRaw.slice(0, 4) : [];
+    while (arr.length < 4) arr.push('Option');
+    const safeOpts = arr.map((o) => sanitizeString(o, 240));
+    const origCorrect = examClampInt(correctIndexRaw, 0, 3);
+    const indices = examShuffleArray([0, 1, 2, 3]);
+    const shuffled = indices.map((i) => safeOpts[i]) as [string, string, string, string];
+    const newCorrectIndex = Math.max(0, indices.indexOf(origCorrect));
+    return { options: shuffled, correctIndex: newCorrectIndex };
+  }
+
+  function examExtractJson(raw: string): Record<string, unknown> | null {
+    const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start === -1 || end <= start) return null;
+    try {
+      return JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  }
+
+  function examExtractText(interaction: unknown): string {
+    const obj = interaction as { output_text?: unknown; outputs?: Array<{ text?: unknown }> } | null;
+    if (!obj) return '';
+    if (typeof obj.output_text === 'string' && obj.output_text.trim()) return obj.output_text;
+    if (Array.isArray(obj.outputs)) {
+      for (let i = obj.outputs.length - 1; i >= 0; i -= 1) {
+        const t = obj.outputs[i]?.text;
+        if (typeof t === 'string' && t.trim()) return t;
+      }
+    }
+    return '';
+  }
+
+  function examClassifyScore(
+    total: number,
+    thresholds?: Record<string, unknown>
+  ): 'Excellent' | 'Very Good' | 'Qualified' | 'Manual Review' | 'Not Qualified' {
+    const s = examClampInt(total, 0, 100);
+    const exc = examClampInt(thresholds?.excellentMin ?? 90, 0, 100);
+    const vg = examClampInt(thresholds?.veryGoodMin ?? 80, 0, 100);
+    const qual = examClampInt(thresholds?.qualifiedMin ?? 70, 0, 100);
+    const man = examClampInt(thresholds?.manualReviewMin ?? 60, 0, 100);
+    if (s >= exc) return 'Excellent';
+    if (s >= vg) return 'Very Good';
+    if (s >= qual) return 'Qualified';
+    if (s >= man) return 'Manual Review';
+    return 'Not Qualified';
+  }
+
+  function examDefaultRecommendation(
+    classification: string,
+    pendingAi: boolean,
+    pendingAudio: boolean
+  ): string {
+    if (pendingAi || pendingAudio) {
+      return 'Hold for manual administrator review (automated check partially unavailable).';
+    }
+    if (classification === 'Excellent') return 'Strongly recommend approving for teaching placement.';
+    if (classification === 'Very Good') return 'Recommend approving; strong English proficiency demonstrated.';
+    if (classification === 'Qualified') return 'Meets qualification standard; recommend approval after document verification.';
+    if (classification === 'Manual Review') return 'Borderline score; administrator should inspect written responses before deciding.';
+    return 'Below minimum threshold; consider rejection or authorizing a targeted retake.';
+  }
+
+  async function sendExamTelegramNotification(summary: Record<string, string | number>): Promise<boolean> {
+    const { hasToken, hasChatId, botToken, chatId } = isTelegramConfigValid();
+    if (!hasToken || !hasChatId) return false;
+    const html = buildTelegramAlertHtml('exam_submitted', summary, 'System');
+    if (!html) return false;
+    try {
+      const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: html,
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+        }),
+        signal: AbortSignal.timeout(7000),
+      });
+      const tgData = (await tgRes.json().catch(() => ({}))) as { ok?: boolean };
+      return Boolean(tgRes.ok && tgData.ok);
+    } catch {
+      return false;
+    }
+  }
+
+  async function sendExamEmailNotification(summary: {
+    teacherName: string;
+    tutorId: string;
+    subject: string;
+    location: string;
+    examDateIso: string;
+    selfIntroScore: number;
+    grammarScore: number;
+    readingScore: number;
+    writingScore: number;
+    listeningScore: number;
+    totalScore: number;
+    classification: string;
+    aiRecommendation: string;
+  }): Promise<boolean> {
+    const resendKey = (process.env.RESEND_API_KEY || '').trim();
+    const toEmail = (process.env.ADMIN_ALERT_EMAIL || '').trim();
+    if (!resendKey || !toEmail || !toEmail.includes('@')) return false;
+    const html = `
+      <div style="font-family:Inter,Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;">
+        <h2 style="color:#1e3a8a;margin-top:0;">Birhan Tutors – New Examination Result</h2>
+        <p><strong>Teacher name:</strong> ${escapeTelegramHtml(summary.teacherName)}<br/>
+        <strong>Teacher ID:</strong> ${escapeTelegramHtml(summary.tutorId)}<br/>
+        <strong>Subject:</strong> ${escapeTelegramHtml(summary.subject)}<br/>
+        <strong>Location:</strong> ${escapeTelegramHtml(summary.location)}<br/>
+        <strong>Examination date:</strong> ${escapeTelegramHtml(summary.examDateIso.slice(0, 16).replace('T', ' '))} UTC</p>
+        <table style="width:100%;border-collapse:collapse;margin:12px 0;font-size:14px;">
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Self-Introduction</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">${summary.selfIntroScore}/10</td></tr>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Grammar</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">${summary.grammarScore}/30</td></tr>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Reading</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">${summary.readingScore}/20</td></tr>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Writing</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">${summary.writingScore}/10</td></tr>
+          <tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;">Listening</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:right;">${summary.listeningScore}/30</td></tr>
+          <tr><td style="padding:8px;font-weight:bold;">Total Score</td><td style="padding:8px;font-weight:bold;text-align:right;">${summary.totalScore}/100</td></tr>
+        </table>
+        <p><strong>Performance:</strong> ${escapeTelegramHtml(summary.classification)}<br/>
+        <strong>AI recommendation:</strong> ${escapeTelegramHtml(summary.aiRecommendation)}</p>
+        <p style="font-size:12px;color:#64748b;">Sign in to the Admin Portal → English Entrance Examination to review answers and issue final approval.</p>
+      </div>
+    `;
+    try {
+      const emailRes = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${resendKey}`,
+        },
+        body: JSON.stringify({
+          from: 'Birhan Tutors <onboarding@resend.dev>',
+          to: [toEmail],
+          subject: `Birhan Tutors – New Exam Result: ${summary.teacherName} (${summary.totalScore}/100)`,
+          html,
+        }),
+        signal: AbortSignal.timeout(7000),
+      });
+      return emailRes.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  const audioApiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const examAudioAi = audioApiKey
+    ? new GoogleGenAI({
+        apiKey: audioApiKey,
+        apiVersion: 'v1beta',
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      })
+    : null;
+
+  app.post('/api/exam/generate', async (req: Request, res: Response) => {
+    const caller = await verifyBearerUser(req, res);
+    if (!caller) return;
+    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey) {
+      res.status(503).json({ error: 'Gemini API key is not configured on the server.' });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const attemptId = sanitizeString(body.attemptId, 128);
+    const tutorId = sanitizeString(body.tutorId, 128);
+    const teacherName = sanitizeString(body.teacherName, 120) || 'Teacher Applicant';
+    const subject = sanitizeString(body.subject, 120) || 'General';
+    const durationMinutes = examClampInt(body.durationMinutes ?? 60, 15, 180);
+    const maxAudioPlays = examClampInt(body.maxAudioPlays ?? 2, 1, 5);
+    if (!attemptId || !tutorId) {
+      res.status(400).json({ error: 'Missing attemptId or tutorId.' });
+      return;
+    }
+
+    const readingTopic = EXAM_READING_TOPICS[crypto.randomInt(0, EXAM_READING_TOPICS.length)];
+    const listeningTopic = EXAM_LISTENING_TOPICS[crypto.randomInt(0, EXAM_LISTENING_TOPICS.length)];
+    const writingTopic = EXAM_WRITING_TOPICS[crypto.randomInt(0, EXAM_WRITING_TOPICS.length)];
+    const seedHint = crypto.randomBytes(3).toString('hex');
+
+    const prompt = `You are a senior English proficiency examination author for Birhan Tutors (an Ethiopian tutoring agency).
+Generate a completely NEW, ORIGINAL, high-accuracy entrance exam (uniqueness seed: ${seedHint}).
+Return ONLY valid JSON with NO markdown fences and NO extra text matching this exact structure:
+{
+  "grammarQuestions": [
+    // EXACTLY 10 unique MCQs covering these skills in order: ${EXAM_GRAMMAR_SKILLS.join(', ')}.
+    // Each: { "skillTag": "...", "prompt": "...", "options": ["...", "...", "...", "..."], "correctIndex": 0 }
+  ],
+  "readingTopic": "${readingTopic}",
+  "readingPassage": "165 to 230 word original English passage about ${readingTopic}.",
+  "readingQuestions": [
+    // EXACTLY 10 unique MCQs strictly answerable from readingPassage (main idea, supporting details, vocabulary in context, inference, understanding meaning, author's purpose).
+    // Each: { "skillTag": "...", "prompt": "...", "options": ["...", "...", "...", "..."], "correctIndex": 0 }
+  ],
+  "writingTopic": "${writingTopic}",
+  "writingPrompt": "Clear prompt asking the teacher to write at least 5 lines (60+ words) explaining their view on the writing topic.",
+  "listeningTopic": "${listeningTopic}",
+  "listeningTranscript": "170 to 230 word natural spoken English monologue (clear, natural pace, no stage directions, no speaker labels) about ${listeningTopic}.",
+  "listeningQuestions": [
+    // EXACTLY 8 unique MCQs strictly answerable ONLY from listeningTranscript.
+    // Each: { "skillTag": "...", "prompt": "...", "options": ["...", "...", "...", "..."], "correctIndex": 0 }
+  ]
+}
+QUALITY RULES:
+- Every MCQ must have EXACTLY 4 distinct plausible options and EXACTLY 1 unambiguously correct answer (correctIndex 0-3).
+- Do NOT include A), B), C), D) prefixes inside option strings.
+- Ensure listeningTranscript contains concrete facts, numbers, reasons, and examples that match all 8 listeningQuestions.
+- Difficulty level: CEFR B2 (professional teacher proficiency), consistent and fair.`;
+
+    try {
+      const interaction = await createGeminiInteraction(apiKey, { input: prompt });
+      const rawText = examExtractText(interaction);
+      const parsed = examExtractJson(rawText);
+      const grammarRaw = Array.isArray(parsed?.grammarQuestions) ? parsed.grammarQuestions : [];
+      const readingRaw = Array.isArray(parsed?.readingQuestions) ? parsed.readingQuestions : [];
+      const listeningRaw = Array.isArray(parsed?.listeningQuestions) ? parsed.listeningQuestions : [];
+      const readingPassageRaw = typeof parsed?.readingPassage === 'string' ? parsed.readingPassage.trim() : '';
+      const listeningTranscriptRaw =
+        typeof parsed?.listeningTranscript === 'string' ? parsed.listeningTranscript.trim() : '';
+
+      if (
+        grammarRaw.length < 10 ||
+        readingRaw.length < 10 ||
+        listeningRaw.length < 8 ||
+        readingPassageRaw.length < 100 ||
+        listeningTranscriptRaw.length < 100
+      ) {
+        res.status(502).json({ error: 'Generated examination did not pass quality validation. Please try again.' });
+        return;
+      }
+
+      const answerKey: Record<string, { correctIndex: number; marks: number; section: string; skillTag: string }> = {};
+
+      const sectionB = examShuffleArray(grammarRaw.slice(0, 10)).map((qRaw, idx) => {
+        const q = qRaw as Record<string, unknown>;
+        const qNum = 2 + idx;
+        const { options, correctIndex } = examShuffleOptions(q.options, q.correctIndex);
+        const skillTag = sanitizeString(q.skillTag, 60) || EXAM_GRAMMAR_SKILLS[idx];
+        answerKey[String(qNum)] = { correctIndex, marks: 3, section: 'B', skillTag };
+        return {
+          questionNumber: qNum,
+          section: 'B' as const,
+          marks: 3,
+          skillTag,
+          prompt: sanitizeString(q.prompt, 480),
+          options,
+        };
+      });
+
+      const readingQuestions = examShuffleArray(readingRaw.slice(0, 10)).map((qRaw, idx) => {
+        const q = qRaw as Record<string, unknown>;
+        const qNum = 12 + idx;
+        const { options, correctIndex } = examShuffleOptions(q.options, q.correctIndex);
+        const skillTag = sanitizeString(q.skillTag, 60) || 'Comprehension';
+        answerKey[String(qNum)] = { correctIndex, marks: 2, section: 'C', skillTag };
+        return {
+          questionNumber: qNum,
+          section: 'C' as const,
+          marks: 2,
+          skillTag,
+          prompt: sanitizeString(q.prompt, 480),
+          options,
+        };
+      });
+
+      const listeningQuestions = examShuffleArray(listeningRaw.slice(0, 8)).map((qRaw, idx) => {
+        const q = qRaw as Record<string, unknown>;
+        const qNum = 23 + idx;
+        const marks = idx < 6 ? 4 : 3; // Q23-28: 4 marks each (24), Q29-30: 3 marks each (6) => 30 total
+        const { options, correctIndex } = examShuffleOptions(q.options, q.correctIndex);
+        const skillTag = sanitizeString(q.skillTag, 60) || 'Listening';
+        answerKey[String(qNum)] = { correctIndex, marks, section: 'E', skillTag };
+        return {
+          questionNumber: qNum,
+          section: 'E' as const,
+          marks,
+          skillTag,
+          prompt: sanitizeString(q.prompt, 480),
+          options,
+        };
+      });
+
+      const finalWritingTopic = sanitizeString(parsed?.writingTopic, 200) || writingTopic;
+      const publicExam = {
+        attemptId,
+        tutorId,
+        durationMinutes,
+        totalQuestions: 30,
+        totalMarks: 100,
+        sectionA: {
+          questionNumber: 1 as const,
+          marks: 10 as const,
+          prompt: 'Tell us about yourself in at least seven lines (approximately 90+ words).',
+          checklist: [
+            'Educational background',
+            'Teaching experience',
+            'Subject specialization',
+            'Teaching methods',
+            'Communication skills',
+            'Professional strengths',
+            'Reasons for joining Birhan Tutors',
+          ],
+          minLines: 7,
+          minWords: 90,
+        },
+        sectionB,
+        sectionC: {
+          topic: sanitizeString(parsed?.readingTopic, 160) || readingTopic,
+          passage: readingPassageRaw.slice(0, 3200),
+          questions: readingQuestions,
+        },
+        sectionD: {
+          questionNumber: 22 as const,
+          marks: 10 as const,
+          topic: finalWritingTopic,
+          prompt:
+            sanitizeString(parsed?.writingPrompt, 420) ||
+            `Write a clear five-line paragraph (approximately 60+ words) on: "${finalWritingTopic}"`,
+          minLines: 5,
+          minWords: 60,
+        },
+        sectionE: {
+          topic: sanitizeString(parsed?.listeningTopic, 160) || listeningTopic,
+          maxPlays: maxAudioPlays,
+          audioAvailable: true,
+          questions: listeningQuestions,
+        },
+      };
+
+      const sealedVault = sealExamVault({
+        attemptId,
+        uid: caller.uid,
+        tutorId,
+        teacherName,
+        subject,
+        issuedAtIso: new Date().toISOString(),
+        durationMinutes,
+        writingTopic: finalWritingTopic,
+        answerKey,
+        listeningTranscript: listeningTranscriptRaw.slice(0, 3500),
+      });
+
+      res.json({ ok: true, publicExam, sealedVault });
+    } catch (err) {
+      console.error('Exam generation error:', err);
+      res.status(502).json({ error: 'Could not generate examination right now. Please try again in a moment.' });
+    }
+  });
+
+  app.post('/api/exam/audio', async (req: Request, res: Response) => {
+    const caller = await verifyBearerUser(req, res);
+    if (!caller) return;
+    const body = (req.body || {}) as Record<string, unknown>;
+    const vault = unsealExamVault(body.sealedVault);
+    const transcript = typeof vault?.listeningTranscript === 'string' ? vault.listeningTranscript : '';
+    if (!vault || vault.uid !== caller.uid || !transcript) {
+      res.status(403).json({ ok: false, audioUnavailable: true, error: 'Invalid examination session.' });
+      return;
+    }
+
+    const activeAudioAi =
+      examAudioAi ||
+      ((process.env.GEMINI_API_KEY || '').trim()
+        ? new GoogleGenAI({
+            apiKey: (process.env.GEMINI_API_KEY || '').trim(),
+            apiVersion: 'v1beta',
+            httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+          })
+        : null);
+
+    if (!activeAudioAi) {
+      res.json({
+        ok: false,
+        audioUnavailable: true,
+        error: 'Audio synthesis is temporarily unavailable. You will not be penalized; Section E will be reviewed by an administrator.',
+      });
+      return;
+    }
+
+    try {
+      const interaction = await activeAudioAi.interactions.create({
+        model: 'gemini-3.8-flash-lite-tts',
+        input: transcript,
+        response_format: { type: 'audio' },
+        generation_config: { speech_config: [{ language: 'en-US', voice: 'Kore' }] },
+        store: false,
+      });
+      const audioBase64 = (interaction as { output_audio?: { data?: unknown } })?.output_audio?.data;
+      if (typeof audioBase64 !== 'string' || audioBase64.length < 100) {
+        res.json({
+          ok: false,
+          audioUnavailable: true,
+          error: 'Audio passage could not be generated. You will not be penalized; Section E will be marked pending admin review.',
+        });
+        return;
+      }
+      res.json({ ok: true, audioBase64, mimeType: 'audio/wav' });
+    } catch (err) {
+      console.error('Exam TTS generation error:', err);
+      res.json({
+        ok: false,
+        audioUnavailable: true,
+        error: 'Audio service is temporarily unavailable. You will not be penalized; Section E will be marked pending admin review.',
+      });
+    }
+  });
+
+  app.post('/api/exam/grade', async (req: Request, res: Response) => {
+    const caller = await verifyBearerUser(req, res);
+    if (!caller) return;
+    const body = (req.body || {}) as Record<string, unknown>;
+    const vault = unsealExamVault(body.sealedVault);
+    const answerKey = vault?.answerKey as
+      | Record<string, { correctIndex: number; marks: number; section: string; skillTag: string }>
+      | undefined;
+
+    if (!vault || vault.uid !== caller.uid || !answerKey) {
+      res.status(403).json({ error: 'Invalid or mismatched examination session.' });
+      return;
+    }
+    const attemptId = sanitizeString(body.attemptId, 128);
+    if (!attemptId || attemptId !== vault.attemptId) {
+      res.status(400).json({ error: 'Examination attempt mismatch.' });
+      return;
+    }
+
+    const tutorId = sanitizeString(body.tutorId, 128) || String(vault.tutorId || '');
+    const teacherName = sanitizeString(body.teacherName, 120) || String(vault.teacherName || 'Teacher');
+    const subject = sanitizeString(body.subject, 160) || String(vault.subject || 'General');
+    const location = sanitizeString(body.location, 160) || 'Ethiopia';
+    const selfIntro = typeof body.selfIntro === 'string' ? body.selfIntro.trim().slice(0, 8000) : '';
+    const writing = typeof body.writing === 'string' ? body.writing.trim().slice(0, 8000) : '';
+    const audioUnavailable = Boolean(body.audioUnavailable);
+    const mcqAnswers = (body.mcqAnswers && typeof body.mcqAnswers === 'object' ? body.mcqAnswers : {}) as Record<string, unknown>;
+
+    let grammarScore = 0;
+    let readingScore = 0;
+    let listeningScore = 0;
+    for (const [qNumStr, meta] of Object.entries(answerKey)) {
+      const selected = mcqAnswers[qNumStr];
+      if (typeof selected === 'number' && Number.isInteger(selected) && selected === meta.correctIndex) {
+        if (meta.section === 'B') grammarScore += meta.marks;
+        else if (meta.section === 'C') readingScore += meta.marks;
+        else if (meta.section === 'E') listeningScore += meta.marks;
+      }
+    }
+    grammarScore = examClampInt(grammarScore, 0, 30);
+    readingScore = examClampInt(readingScore, 0, 20);
+    listeningScore = audioUnavailable ? 0 : examClampInt(listeningScore, 0, 30);
+    const listeningStatus: 'graded' | 'pending_review' = audioUnavailable ? 'pending_review' : 'graded';
+
+    let aiEvaluationStatus: 'completed' | 'pending_review' = 'completed';
+    let aiErrorReason = '';
+    let selfIntroRubric = { grammar: 0, vocabulary: 0, relevance: 0, clarityOrOrganization: 0, spelling: 0, total: 0, feedback: '' };
+    let writingRubric = { grammar: 0, vocabulary: 0, relevance: 0, clarityOrOrganization: 0, spelling: 0, total: 0, feedback: '' };
+    let grammarAssessment = 'Evaluated automatically via Section B Grammar MCQs.';
+    let vocabularyAssessment = 'Pending detailed written evaluation.';
+    let strengths: string[] = [];
+    let weaknesses: string[] = [];
+    let recommendations: string[] = [];
+    let overallExplanation = '';
+
+    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+    if (!apiKey) {
+      aiEvaluationStatus = 'pending_review';
+      aiErrorReason = 'AI evaluation service unavailable; written sections queued for manual administrator review.';
+      overallExplanation = aiErrorReason;
+    } else {
+      const evalPrompt = `You are a fair, consistent English proficiency examiner for Birhan Tutors.
+Evaluate the teacher applicant's two written answers strictly using the rubrics below. Never award above any category maximum.
+Return ONLY valid JSON with NO markdown fences:
+{
+  "selfIntro": {
+    "grammar": 0,
+    "vocabulary": 0,
+    "relevance": 0,
+    "clarity": 0,
+    "spelling": 0,
+    "feedback": "2 sentence assessment"
+  },
+  "writing": {
+    "grammar": 0,
+    "vocabulary": 0,
+    "organization": 0,
+    "relevance": 0,
+    "spelling": 0,
+    "feedback": "2 sentence assessment"
+  },
+  "grammarAssessment": "concise summary of grammar command",
+  "vocabularyAssessment": "concise summary of vocabulary range",
+  "strengths": ["up to 3 concrete strengths"],
+  "weaknesses": ["up to 3 concrete areas to improve"],
+  "recommendations": ["up to 3 actionable study/teaching recommendations"],
+  "overallExplanation": "2-3 sentence explanation of the awarded marks"
+}
+Rubric limits: grammar (0-3), vocabulary (0-2), relevance (0-2), clarity/organization (0-2), spelling (0-1).
+For selfIntro relevance, check: educational background, teaching experience, subject specialization, teaching methods, communication skills, professional strengths, reasons for joining Birhan Tutors.
+If an answer is blank or under 10 words, score 0 for that section. Apply the same consistent standard for every applicant.
+
+SECTION A (SELF-INTRODUCTION, target >= 7 lines / ~90 words):
+"""${selfIntro || '(empty)'}"""
+
+SECTION D (WRITING on "${String(vault.writingTopic || '')}", target >= 5 lines / ~60 words):
+"""${writing || '(empty)'}"""`;
+
+      try {
+        const evalInteraction = await createGeminiInteraction(apiKey, { input: evalPrompt });
+        const parsed = examExtractJson(examExtractText(evalInteraction));
+        const si = parsed?.selfIntro as Record<string, unknown> | undefined;
+        const wr = parsed?.writing as Record<string, unknown> | undefined;
+        if (!parsed || !si || !wr) {
+          throw new Error('Malformed AI evaluation JSON');
+        }
+        const siG = examClampHalf(si.grammar, 0, 3);
+        const siV = examClampHalf(si.vocabulary, 0, 2);
+        const siR = examClampHalf(si.relevance, 0, 2);
+        const siC = examClampHalf(si.clarity, 0, 2);
+        const siS = examClampHalf(si.spelling, 0, 1);
+        selfIntroRubric = {
+          grammar: siG,
+          vocabulary: siV,
+          relevance: siR,
+          clarityOrOrganization: siC,
+          spelling: siS,
+          total: examClampHalf(siG + siV + siR + siC + siS, 0, 10),
+          feedback: sanitizeString(si.feedback, 400),
+        };
+
+        const wG = examClampHalf(wr.grammar, 0, 3);
+        const wV = examClampHalf(wr.vocabulary, 0, 2);
+        const wO = examClampHalf(wr.organization, 0, 2);
+        const wR = examClampHalf(wr.relevance, 0, 2);
+        const wS = examClampHalf(wr.spelling, 0, 1);
+        writingRubric = {
+          grammar: wG,
+          vocabulary: wV,
+          relevance: wR,
+          clarityOrOrganization: wO,
+          spelling: wS,
+          total: examClampHalf(wG + wV + wO + wR + wS, 0, 10),
+          feedback: sanitizeString(wr.feedback, 400),
+        };
+
+        grammarAssessment = sanitizeString(parsed.grammarAssessment, 600) || grammarAssessment;
+        vocabularyAssessment = sanitizeString(parsed.vocabularyAssessment, 600) || vocabularyAssessment;
+        strengths = sanitizeStringList(parsed.strengths, 5, 200);
+        weaknesses = sanitizeStringList(parsed.weaknesses, 5, 200);
+        recommendations = sanitizeStringList(parsed.recommendations, 5, 220);
+        overallExplanation = sanitizeString(parsed.overallExplanation, 800);
+      } catch (err) {
+        console.error('Exam AI evaluation error:', err);
+        aiEvaluationStatus = 'pending_review';
+        aiErrorReason = 'AI evaluation could not complete automatically. Written sections are marked pending manual review (not scored zero).';
+        overallExplanation = aiErrorReason;
+      }
+    }
+
+    const selfIntroScore = aiEvaluationStatus === 'completed' ? examClampHalf(selfIntroRubric.total, 0, 10) : 0;
+    const writingScore = aiEvaluationStatus === 'completed' ? examClampHalf(writingRubric.total, 0, 10) : 0;
+    const totalScore = examClampHalf(
+      selfIntroScore + grammarScore + readingScore + writingScore + listeningScore,
+      0,
+      100
+    );
+    const pendingManual = aiEvaluationStatus === 'pending_review' || listeningStatus === 'pending_review';
+    const classification = pendingManual
+      ? 'Manual Review'
+      : examClassifyScore(totalScore, body.thresholds as Record<string, unknown> | undefined);
+    const aiRecommendation = examDefaultRecommendation(
+      classification,
+      aiEvaluationStatus === 'pending_review',
+      listeningStatus === 'pending_review'
+    );
+    const examDateIso = new Date().toISOString();
+
+    const alertSummary = {
+      teacherName,
+      tutorId,
+      subject,
+      location,
+      examDateIso,
+      selfIntroScore,
+      grammarScore,
+      readingScore,
+      writingScore,
+      listeningScore,
+      totalScore,
+      classification,
+      aiRecommendation,
+    };
+    const [telegramSent, emailSent] = await Promise.all([
+      sendExamTelegramNotification(alertSummary),
+      sendExamEmailNotification(alertSummary),
+    ]);
+
+    res.json({
+      ok: true,
+      selfIntroScore,
+      grammarScore,
+      readingScore,
+      writingScore,
+      listeningScore,
+      totalScore,
+      classification,
+      aiRecommendation,
+      aiEvaluationStatus,
+      aiErrorReason,
+      listeningStatus,
+      selfIntroRubric,
+      writingRubric,
+      grammarAssessment,
+      vocabularyAssessment,
+      strengths,
+      weaknesses,
+      recommendations,
+      overallExplanation,
+      channelsNotified: {
+        telegram: telegramSent,
+        email: emailSent,
+      },
+    });
+  });
+
+  app.post('/api/exam/admin-reveal', async (req: Request, res: Response) => {
+    const admin = await verifyBearerSuperAdmin(req, res);
+    if (!admin) return;
+    const body = (req.body || {}) as Record<string, unknown>;
+    const vault = unsealExamVault(body.sealedVault);
+    if (!vault || !vault.answerKey) {
+      res.status(400).json({ error: 'Could not decrypt examination vault.' });
+      return;
+    }
+    res.json({
+      ok: true,
+      answerKey: vault.answerKey,
+      listeningTranscript: typeof vault.listeningTranscript === 'string' ? vault.listeningTranscript : '',
+    });
+  });
+
   const httpServer = http.createServer(app);
 
   if (process.env.NODE_ENV !== 'production') {

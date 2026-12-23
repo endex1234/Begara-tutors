@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Bell, ExternalLink, MapPin, MessageSquare, Phone, Send, X } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import {
   auth,
   db,
@@ -21,6 +21,7 @@ import { TRANSLATIONS } from './i18n/translations';
 import {
   SAMPLE_BABY_STUDENT_REQUEST,
   SAMPLE_TUTOR,
+  type AdminPermissionKey,
   type AdminRole,
   type AgencyComplaint,
   type AgencyNotification,
@@ -44,14 +45,29 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { BirhanLogoMark, HeaderNav, type ActiveSection } from './components/HeaderNav';
 import { HeroShowcase } from './components/HeroShowcase';
+import { BirhanLandingPage } from './components/BirhanLandingPage';
 import {
   HomeAboutSection,
   HomeContactSection,
   HomeFaqSection,
   HomeServicesSection,
+  HomeTelegramSection,
   HomeTestimonialsSection,
 } from './components/HomeSections';
+import { TelegramIcon } from './components/TelegramIcon';
+import {
+  DEFAULT_TELEGRAM_MESSAGE_URL,
+  resolveAgencyTelegramHandle,
+  resolveAgencyTelegramUrl,
+} from './utils/platformConfig';
+import { sendTelegramAlert } from './utils/telegramAlert';
 import { DirectorySection } from './components/DirectorySection';
+import {
+  AgencyComparisonSection,
+  CurriculumTracksSection,
+  TutorMatchQuizSection,
+  type DirectoryFilterPayload,
+} from './components/AgencyBenchmarkSections';
 import { TuitionPlannerSection } from './components/TuitionPlannerSection';
 import { ParentApplicationForm } from './components/ParentApplicationForm';
 import { TutorApplicationForm } from './components/TutorApplicationForm';
@@ -116,6 +132,7 @@ function BirhanTutorsApp() {
   const [activePromoCodes, setActivePromoCodes] = useState<PromoCode[]>([]);
   const [adminPromoCodes, setAdminPromoCodes] = useState<PromoCode[]>([]);
   const [agencySettings, setAgencySettings] = useState<AgencySettings | null>(null);
+  const [publicSiteConfig, setPublicSiteConfig] = useState<Partial<AgencySettings> | null>(null);
   const [myReceipts, setMyReceipts] = useState<PaymentReceipt[]>([]);
   const [allReceipts, setAllReceipts] = useState<PaymentReceipt[]>([]);
   const [myNotifications, setMyNotifications] = useState<AgencyNotification[]>([]);
@@ -126,11 +143,9 @@ function BirhanTutorsApp() {
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
   const [policyTab, setPolicyTab] = useState<PolicyTab | null>(null);
-  const [directoryExternalFilter, setDirectoryExternalFilter] = useState<{
-    subject?: string;
-    city?: string;
-    nonce: number;
-  } | null>(null);
+  const [directoryExternalFilter, setDirectoryExternalFilter] =
+    useState<DirectoryFilterPayload | null>(null);
+  const [showFullPublicHome, setShowFullPublicHome] = useState(false);
   const [unreadMessagesCount, setUnreadMessagesCount] = useState(0);
   const [dismissedAlerts, setDismissedAlerts] = useState(false);
   const [signInNotice, setSignInNotice] = useState<{
@@ -152,8 +167,12 @@ function BirhanTutorsApp() {
 
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminRole, setAdminRole] = useState<AdminRole>('admin');
+  const [adminPermissions, setAdminPermissions] = useState<AdminPermissionKey[] | null>(null);
   const normalizedUserEmail = (user?.email || '').trim().toLowerCase();
-  const isSuperAdmin = Boolean(user?.emailVerified && normalizedUserEmail === 'nbrete2013@gmail.com');
+  const isSuperAdmin = Boolean(
+    user?.emailVerified &&
+      (normalizedUserEmail === 'nbrete2013@gmail.com' || (isAdmin && adminRole === 'super_admin'))
+  );
 
   const handleChangeLang = (nextLang: Language) => {
     setLang(nextLang);
@@ -162,6 +181,23 @@ function BirhanTutorsApp() {
 
   useEffect(() => {
     testConnection();
+    // Capture ?ref=CODE for anti-duplicate referral tracking
+    try {
+      const refParam = new URLSearchParams(window.location.search).get('ref')?.trim().toUpperCase() || '';
+      if (/^[A-Z0-9]{4,24}$/.test(refParam)) {
+        sessionStorage.setItem('birhan_pending_ref', refParam);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    // Load public non-sensitive Telegram URL & headline pricing (works without login)
+    getDoc(doc(db, 'publicSiteConfig', 'config'))
+      .then((snap) => {
+        if (snap.exists()) {
+          setPublicSiteConfig(snap.data() as Partial<AgencySettings>);
+        }
+      })
+      .catch(() => {});
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
@@ -173,27 +209,75 @@ function BirhanTutorsApp() {
     return unsub;
   }, []);
 
+  // Process pending referral code once after verified sign-in (doc ID == referredUid prevents duplicates)
+  useEffect(() => {
+    if (!authReady || !user || !user.emailVerified) return;
+    let pendingCode = '';
+    try {
+      pendingCode = (sessionStorage.getItem('birhan_pending_ref') || '').trim().toUpperCase();
+    } catch {
+      return;
+    }
+    if (!/^[A-Z0-9]{4,24}$/.test(pendingCode)) return;
+    try {
+      sessionStorage.removeItem('birhan_pending_ref');
+    } catch {
+      // Ignore
+    }
+    (async () => {
+      try {
+        const codeSnap = await getDoc(doc(db, 'referralCodes', pendingCode));
+        if (!codeSnap.exists()) return;
+        const referrerUid = String(codeSnap.data()?.referrerUid || '');
+        if (!referrerUid || referrerUid === user.uid) return; // Block self-referrals
+        const existingRef = await getDoc(doc(db, 'referralEvents', user.uid));
+        if (existingRef.exists()) return; // Already referred once
+        await setDoc(doc(db, 'referralEvents', user.uid), {
+          referrerUid,
+          referrerCode: pendingCode,
+          referredUid: user.uid,
+          referredName: (user.displayName || user.email?.split('@')[0] || 'New Member').slice(0, 100),
+          status: 'verified',
+          createdAtIso: new Date().toISOString(),
+          createdAt: serverTimestamp(),
+        });
+        sendTelegramAlert(user, 'referral_registered', { referralCode: pendingCode }).catch(() => {});
+      } catch {
+        // Ignore duplicate or offline errors
+      }
+    })();
+  }, [authReady, user]);
+
   useEffect(() => {
     if (!authReady || !user || !user.emailVerified) {
       setIsAdmin(false);
       setAdminRole('admin');
+      setAdminPermissions(null);
       return;
     }
     if ((user.email || '').trim().toLowerCase() === 'nbrete2013@gmail.com') {
       setIsAdmin(true);
       setAdminRole('super_admin');
+      setAdminPermissions(null);
       return;
     }
     let cancelled = false;
     setIsAdmin(false);
     setAdminRole('admin');
+    setAdminPermissions(null);
     getDoc(doc(db, 'admins', user.uid))
       .then((snap) => {
         if (!cancelled && auth.currentUser?.uid === user.uid) {
-          setIsAdmin(snap.exists());
-          if (snap.exists()) {
-            const roleVal = snap.data()?.role as AdminRole | undefined;
+          const data = snap.exists() ? snap.data() : null;
+          const isActive = Boolean(data && data.active !== false);
+          setIsAdmin(isActive);
+          if (isActive && data) {
+            const roleVal = data.role as AdminRole | undefined;
             setAdminRole(roleVal || 'admin');
+            setAdminPermissions(Array.isArray(data.permissions) ? (data.permissions as AdminPermissionKey[]) : null);
+          } else {
+            setAdminRole('admin');
+            setAdminPermissions(null);
           }
         }
       })
@@ -201,6 +285,7 @@ function BirhanTutorsApp() {
         if (!cancelled) {
           setIsAdmin(false);
           setAdminRole('admin');
+          setAdminPermissions(null);
         }
       });
     return () => {
@@ -829,6 +914,7 @@ function BirhanTutorsApp() {
     setUnreadMessagesCount(0);
     setIsAdmin(false);
     setAdminRole('admin');
+    setShowFullPublicHome(false);
     try {
       await signOutUser();
     } catch (err) {
@@ -838,6 +924,9 @@ function BirhanTutorsApp() {
 
   const navigateToSection = (section: ActiveSection, scrollToDirectory = false) => {
     setActiveSection(section);
+    if (section === 'directory' && scrollToDirectory) {
+      setShowFullPublicHome(true);
+    }
     setTimeout(() => {
       if (section === 'directory' && scrollToDirectory) {
         const el = document.getElementById('directory');
@@ -847,10 +936,11 @@ function BirhanTutorsApp() {
         }
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
-    }, 40);
+    }, 60);
   };
 
   const goHomeTop = () => {
+    setShowFullPublicHome(false);
     setActiveSection('directory');
     setTimeout(() => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -876,8 +966,35 @@ function BirhanTutorsApp() {
     }
   };
 
+  const handleAnchorNavigate = (sectionId: string) => {
+    setActiveSection('directory');
+    setShowFullPublicHome(false);
+    setTimeout(() => {
+      const el = document.getElementById(sectionId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }, 60);
+  };
+
+  const handleFindTutor = (subject?: string) => {
+    setActiveSection('directory');
+    setDirectoryTab('tutors');
+    setShowFullPublicHome(true);
+    if (subject) {
+      setDirectoryExternalFilter({ subject, nonce: Date.now() });
+    }
+    setTimeout(() => {
+      const el = document.getElementById('directory');
+      if (el) el.scrollIntoView({ behavior: 'smooth' });
+      else window.scrollTo({ top: 0, behavior: 'smooth' });
+    }, 80);
+  };
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen flex flex-col bg-[#F7F9FC] dark:bg-[#071529] text-[#0B1F3A] dark:text-[#F7F9FC]">
       <OfflineIndicator t={t} />
       <HeaderNav
         t={t}
@@ -891,6 +1008,9 @@ function BirhanTutorsApp() {
           navigateToSection(section, section === 'directory');
         }}
         onGoHome={goHomeTop}
+        onAnchorNavigate={handleAnchorNavigate}
+        onFindTutor={() => handleFindTutor()}
+        onRegister={() => navigateToSection('parent-apply')}
         user={user}
         isAdmin={isAdmin || isSuperAdmin}
         unreadMessagesCount={unreadMessagesCount}
@@ -901,6 +1021,7 @@ function BirhanTutorsApp() {
         onSignIn={handleSignIn}
         onSignOut={handleSignOut}
         signingIn={signingIn}
+        telegramUrl={resolveAgencyTelegramUrl(agencySettings || publicSiteConfig)}
       />
 
       {signInNotice && (
@@ -983,7 +1104,28 @@ function BirhanTutorsApp() {
         )}
 
       <main className="flex-1">
-        {activeSection === 'directory' && (
+        {activeSection === 'directory' && !user && !showFullPublicHome && (
+          <div className="animate-view-enter">
+            <BirhanLandingPage
+              lang={lang}
+              user={user}
+              tutors={publicTutors}
+              reviews={publicReviews}
+              agencySettings={agencySettings || publicSiteConfig}
+              onSignIn={handleSignIn}
+              onFindTutor={(subject) => handleFindTutor(subject)}
+              onBecomeTutor={() => navigateToSection('tutor-apply')}
+              onPostRequest={() => navigateToSection('parent-apply')}
+              onGoLearnOnline={() => navigateToSection('learn')}
+              onRequestTrialWithTutor={(tutor) => {
+                setProposeIsTrial(true);
+                setProposeTutor(tutor);
+              }}
+            />
+          </div>
+        )}
+
+        {activeSection === 'directory' && (user || showFullPublicHome) && (
           <div className="animate-view-enter">
             <HeroShowcase
               lang={lang}
@@ -1000,6 +1142,27 @@ function BirhanTutorsApp() {
                 setDirectoryTab('parents');
                 navigateToSection('directory', true);
               }}
+            />
+
+            <TutorMatchQuizSection
+              lang={lang}
+              tutors={publicTutors}
+              reviews={publicReviews}
+              onApplyFilter={(filter) => {
+                setDirectoryTab('tutors');
+                setDirectoryExternalFilter({ ...filter, nonce: Date.now() });
+                const el = document.getElementById('directory');
+                if (el) el.scrollIntoView({ behavior: 'smooth' });
+              }}
+              onRequestTrialWithTutor={(tutor) => {
+                setProposeIsTrial(true);
+                setProposeTutor(tutor);
+              }}
+              onProposeWithTutor={(tutor) => {
+                setProposeIsTrial(false);
+                setProposeTutor(tutor);
+              }}
+              onGoParentForm={() => navigateToSection('parent-apply')}
             />
 
             <DirectorySection
@@ -1071,11 +1234,30 @@ function BirhanTutorsApp() {
               }}
             />
 
+            <CurriculumTracksSection
+              lang={lang}
+              onSelectTrackFilter={(filter) => {
+                setDirectoryTab('tutors');
+                setDirectoryExternalFilter({ ...filter, nonce: Date.now() });
+                const el = document.getElementById('directory');
+                if (el) el.scrollIntoView({ behavior: 'smooth' });
+              }}
+              onGoLearnOnline={() => navigateToSection('learn')}
+              onGoParentForm={() => navigateToSection('parent-apply')}
+            />
+
             <TuitionPlannerSection
               t={t}
               lang={lang}
               onGoParentForm={() => navigateToSection('parent-apply')}
               onGoTutorForm={() => navigateToSection('tutor-apply')}
+            />
+
+            <AgencyComparisonSection
+              lang={lang}
+              onGoParentForm={() => navigateToSection('parent-apply')}
+              onGoTutorForm={() => navigateToSection('tutor-apply')}
+              onGoLearnOnline={() => navigateToSection('learn')}
             />
 
             <HomeTestimonialsSection
@@ -1089,6 +1271,11 @@ function BirhanTutorsApp() {
             />
 
             <HomeFaqSection lang={lang} />
+
+            <HomeTelegramSection
+              lang={lang}
+              agencySettings={agencySettings || publicSiteConfig}
+            />
 
             <HomeContactSection
               lang={lang}
@@ -1195,6 +1382,7 @@ function BirhanTutorsApp() {
               onOpenAdmin={() => navigateToSection('admin')}
               onBookTutor={() => navigateToSection('parent-apply')}
               onBack={goHomeTop}
+              agencySettings={agencySettings || publicSiteConfig}
             />
           </div>
         )}
@@ -1205,6 +1393,7 @@ function BirhanTutorsApp() {
               t={t}
               lang={lang}
               user={user}
+              existingTutors={publicTutors}
               onSignIn={handleSignIn}
               onSuccess={refreshAll}
               onBack={goHomeTop}
@@ -1219,6 +1408,7 @@ function BirhanTutorsApp() {
               t={t}
               lang={lang}
               user={user}
+              existingParents={publicParents}
               onSignIn={handleSignIn}
               onSuccess={refreshAll}
               onBack={goHomeTop}
@@ -1278,6 +1468,7 @@ function BirhanTutorsApp() {
               isAdmin={isAdmin || isSuperAdmin}
               isSuperAdmin={isSuperAdmin}
               adminRole={adminRole}
+              adminPermissions={adminPermissions}
               allParents={adminParents}
               allTutors={adminTutors}
               allMatches={adminMatches}
@@ -1307,72 +1498,216 @@ function BirhanTutorsApp() {
         )}
       </main>
 
-      <footer className="bg-white dark:bg-[#0F172A] border-t border-slate-200/90 dark:border-slate-800 py-8 no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-          <div className="flex items-center gap-2.5 font-semibold text-slate-900 dark:text-slate-100">
-            <BirhanLogoMark className="w-8 h-8 rounded-lg" />
+      <footer className="bg-[#0B1F3A] text-slate-200 border-t border-white/10 no-print">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-14">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10">
+            {/* Brand Column */}
+            <div className="space-y-4">
+              <div className="flex items-center gap-2.5">
+                <BirhanLogoMark className="w-10 h-10 rounded-xl" />
+                <div>
+                  <div className="font-display text-lg font-bold text-white leading-tight">
+                    Birhan Tutors
+                  </div>
+                  <div className="text-xs font-medium text-[#F2B93B]">ብርሃን ቱተርስ</div>
+                </div>
+              </div>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                Quality Education Starts With the Right Tutor.
+              </p>
+              <p className="text-xs text-slate-400 leading-relaxed">{t.footerOfflinePolicy}</p>
+            </div>
+
+            {/* Navigation Column */}
+            <div className="space-y-3">
+              <h3 className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[#F2B93B]">
+                {lang === 'am' ? 'ገጾች' : 'Navigation'}
+              </h3>
+              <ul className="space-y-2 text-sm">
+                <li>
+                  <button
+                    type="button"
+                    onClick={goHomeTop}
+                    className="text-slate-300 hover:text-[#F2B93B] transition-colors"
+                  >
+                    {lang === 'am' ? 'መነሻ' : 'Home'}
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => handleAnchorNavigate('about')}
+                    className="text-slate-300 hover:text-[#F2B93B] transition-colors"
+                  >
+                    {lang === 'am' ? 'ስለ እኛ' : 'About Us'}
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => handleAnchorNavigate('services')}
+                    className="text-slate-300 hover:text-[#F2B93B] transition-colors"
+                  >
+                    {lang === 'am' ? 'አገልግሎቶች' : 'Services'}
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => handleFindTutor()}
+                    className="text-slate-300 hover:text-[#F2B93B] transition-colors"
+                  >
+                    {lang === 'am' ? 'መምህር ፈልግ' : 'Find a Tutor'}
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => handleAnchorNavigate('how-it-works')}
+                    className="text-slate-300 hover:text-[#F2B93B] transition-colors"
+                  >
+                    {lang === 'am' ? 'እንዴት ይሰራል' : 'How It Works'}
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigateToSection('learn')}
+                    className="text-slate-300 hover:text-[#F2B93B] transition-colors"
+                  >
+                    {lang === 'am' ? 'ነፃ ግብዓቶች' : 'Free Study Library'}
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigateToSection('tutor-apply')}
+                    className="text-slate-300 hover:text-[#F2B93B] transition-colors"
+                  >
+                    {lang === 'am' ? 'መምህር ይሁኑ' : 'Become a Tutor'}
+                  </button>
+                </li>
+              </ul>
+            </div>
+
+            {/* Services Column */}
+            <div className="space-y-3">
+              <h3 className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[#F2B93B]">
+                {lang === 'am' ? 'አገልግሎቶች' : 'Services'}
+              </h3>
+              <ul className="space-y-2 text-sm">
+                {[
+                  { label: 'KG 1 – Grade 12 Tutoring', subject: undefined },
+                  { label: 'Mathematics', subject: 'Mathematics' },
+                  { label: 'Physics & Chemistry', subject: 'Physics' },
+                  { label: 'Biology', subject: 'Biology' },
+                  { label: 'English', subject: 'English' },
+                  { label: 'Exam Preparation', subject: undefined },
+                  { label: 'Homework & Study Skills', subject: 'Homework Support' },
+                ].map((item) => (
+                  <li key={item.label}>
+                    <button
+                      type="button"
+                      onClick={() => handleFindTutor(item.subject)}
+                      className="text-slate-300 hover:text-[#F2B93B] transition-colors text-left"
+                    >
+                      {item.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Contact & Social Column */}
+            <div className="space-y-3">
+              <h3 className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[#F2B93B]">
+                {lang === 'am' ? 'ያግኙን' : 'Contact & Social'}
+              </h3>
+              <div className="space-y-2.5 text-sm text-slate-300">
+                <div className="flex items-center gap-2 font-mono-nums">
+                  <Phone className="w-4 h-4 text-[#F2B93B] shrink-0" />
+                  <a href="tel:0948039021" className="hover:text-[#F2B93B] transition-colors">
+                    0948039021
+                  </a>
+                  <span aria-hidden="true">/</span>
+                  <a href="tel:0703144821" className="hover:text-[#F2B93B] transition-colors">
+                    0703144821
+                  </a>
+                </div>
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-[#F2B93B] shrink-0" />
+                  <span>Jemo, Addis Ababa, Ethiopia</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <TelegramIcon className="w-4 h-4 text-[#229ED9] shrink-0" />
+                  <a
+                    href={resolveAgencyTelegramUrl(agencySettings || publicSiteConfig)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-[#F2B93B] transition-colors"
+                  >
+                    {resolveAgencyTelegramHandle(agencySettings || publicSiteConfig)}
+                  </a>
+                </div>
+              </div>
+
+              <div className="pt-2 flex flex-wrap gap-2">
+                <a
+                  href={resolveAgencyTelegramUrl(agencySettings || publicSiteConfig)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#229ED9] hover:bg-[#1b86b8] rounded-lg transition-colors"
+                >
+                  <TelegramIcon className="w-3.5 h-3.5" />
+                  <span>{lang === 'am' ? 'ቴሌግራም ግሩፕ' : 'Telegram Group'}</span>
+                </a>
+                <a
+                  href={DEFAULT_TELEGRAM_MESSAGE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/15 rounded-lg transition-colors"
+                >
+                  <TelegramIcon className="w-3.5 h-3.5 text-[#229ED9]" />
+                  <span>{lang === 'am' ? 'መልዕክት ላክ' : 'Message Us'}</span>
+                </a>
+                <a
+                  href="mailto:nbrete2013@gmail.com"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/15 rounded-lg transition-colors"
+                >
+                  <span>Email</span>
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-10 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-400">
             <span>{t.footerCredit}</span>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <button
+                type="button"
+                onClick={() => setPolicyTab('privacy')}
+                className="text-slate-300 hover:text-[#F2B93B] transition-colors"
+              >
+                {lang === 'am' ? 'የግላዊነት ፖሊሲ' : lang === 'om' ? 'Imaammata Dhuunfaa' : lang === 'ti' ? 'ፖሊሲ ግላዊነት' : 'Privacy Policy'}
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => setPolicyTab('terms')}
+                className="text-slate-300 hover:text-[#F2B93B] transition-colors"
+              >
+                {lang === 'am' ? 'ደንቦችና ዋስትና' : lang === 'om' ? 'Waliigaltee fi Wabii' : lang === 'ti' ? 'ውዕልን ውሕስናን' : 'Terms & Guarantee'}
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => setPolicyTab('commission')}
+                className="text-slate-300 hover:text-[#F2B93B] transition-colors"
+              >
+                {lang === 'am' ? 'ኮሚሽንና ቴሌብር' : lang === 'om' ? 'Koomishinii fi Telebirr' : lang === 'ti' ? 'ኮሚሽንን ቴሌብርን' : 'Commission & Telebirr'}
+              </button>
+            </div>
           </div>
-
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-slate-700 dark:text-slate-300 font-medium">
-            <a
-              href="tel:0948039021"
-              className="inline-flex items-center gap-1.5 font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline font-mono-nums"
-            >
-              <Phone className="w-3.5 h-3.5" />
-              <span>0948039021</span>
-            </a>
-            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">/</span>
-            <a
-              href="tel:0703144821"
-              className="font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline font-mono-nums"
-            >
-              0703144821
-            </a>
-            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-            <span className="inline-flex items-center gap-1.5">
-              <MapPin className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400" />
-              <span>Jemo, Addis Ababa</span>
-            </span>
-            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-            <a
-              href="https://t.me/+251948039021"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 hover:text-[#1D4ED8] dark:hover:text-blue-400 transition-colors"
-            >
-              <Send className="w-3.5 h-3.5 text-[#1D4ED8] dark:text-blue-400" />
-              <span>Telegram: +251 948 039 021</span>
-            </a>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setPolicyTab('privacy')}
-              className="font-medium text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] dark:hover:text-blue-400 hover:underline transition-colors cursor-pointer"
-            >
-              {lang === 'am' ? 'የግላዊነት ፖሊሲ' : lang === 'om' ? 'Imaammata Dhuunfaa' : lang === 'ti' ? 'ፖሊሲ ግላዊነት' : 'Privacy Policy'}
-            </button>
-            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-            <button
-              type="button"
-              onClick={() => setPolicyTab('terms')}
-              className="font-medium text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] dark:hover:text-blue-400 hover:underline transition-colors cursor-pointer"
-            >
-              {lang === 'am' ? 'ደንቦችና ዋስትና' : lang === 'om' ? 'Waliigaltee fi Wabii' : lang === 'ti' ? 'ውዕልን ውሕስናን' : 'Terms & Guarantee'}
-            </button>
-            <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
-            <button
-              type="button"
-              onClick={() => setPolicyTab('commission')}
-              className="font-medium text-slate-600 dark:text-slate-300 hover:text-[#1D4ED8] dark:hover:text-blue-400 hover:underline transition-colors cursor-pointer"
-            >
-              {lang === 'am' ? 'ኮሚሽንና ቴሌብር' : lang === 'om' ? 'Koomishinii fi Telebirr' : lang === 'ti' ? 'ኮሚሽንን ቴሌብርን' : 'Commission & Telebirr'}
-            </button>
-          </div>
-
-          <div className="leading-relaxed">{t.footerOfflinePolicy}</div>
         </div>
       </footer>
 

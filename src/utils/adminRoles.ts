@@ -1,4 +1,4 @@
-import type { AdminRole } from '../types';
+import type { AdminPermissionKey, AdminRole } from '../types';
 
 export interface AdminRoleMeta {
   id: AdminRole;
@@ -7,6 +7,99 @@ export interface AdminRoleMeta {
   description: string;
   badgeClass: string;
 }
+
+export const ALL_ADMIN_PERMISSION_KEYS: AdminPermissionKey[] = [
+  'manage_admins',
+  'manage_settings',
+  'verify_teachers',
+  'verify_parents',
+  'assign_tutors',
+  'verify_payments',
+  'view_reports',
+  'manage_complaints',
+  'manage_courses',
+  'manage_promos',
+  'manage_quotas',
+  'view_audit_logs',
+];
+
+export const ADMIN_PERMISSION_META: Record<
+  AdminPermissionKey,
+  { key: AdminPermissionKey; label: string; description: string; field: keyof AdminPermissions }
+> = {
+  manage_admins: {
+    key: 'manage_admins',
+    label: 'Manage Admins',
+    description: 'Create, activate/deactivate, and update administrator accounts.',
+    field: 'canManageAdmins',
+  },
+  manage_settings: {
+    key: 'manage_settings',
+    label: 'System Settings',
+    description: 'Edit Telebirr account, Telegram group link, commission, and subscription rules.',
+    field: 'canManageSettings',
+  },
+  verify_teachers: {
+    key: 'verify_teachers',
+    label: 'Verify Teachers',
+    description: 'Review tutor CVs, IDs, entrance exams, and approve listings.',
+    field: 'canVerifyTeachers',
+  },
+  verify_parents: {
+    key: 'verify_parents',
+    label: 'Verify Parents',
+    description: 'Review parent registrations and guardian ID documents.',
+    field: 'canVerifyParents',
+  },
+  assign_tutors: {
+    key: 'assign_tutors',
+    label: 'Assign & Match Tutors',
+    description: 'Propose matches, assign tutors, and handle replacements.',
+    field: 'canAssignTutors',
+  },
+  verify_payments: {
+    key: 'verify_payments',
+    label: 'Verify Payments',
+    description: 'Approve or reject manual Telebirr receipts and subscription payments.',
+    field: 'canVerifyPayments',
+  },
+  view_reports: {
+    key: 'view_reports',
+    label: 'View Reports & Analytics',
+    description: 'Inspect financial summaries, revenue reports, and platform KPIs.',
+    field: 'canViewReports',
+  },
+  manage_complaints: {
+    key: 'manage_complaints',
+    label: 'Complaints & Feedback',
+    description: 'Resolve family/tutor complaints and review learner feedback.',
+    field: 'canManageComplaints',
+  },
+  manage_courses: {
+    key: 'manage_courses',
+    label: 'Courses & Free Library',
+    description: 'Manage online courses and Grades 1–12 free educational resources.',
+    field: 'canManageCourses',
+  },
+  manage_promos: {
+    key: 'manage_promos',
+    label: 'Promo Codes',
+    description: 'Create, activate, or expire promotional codes.',
+    field: 'canManagePromos',
+  },
+  manage_quotas: {
+    key: 'manage_quotas',
+    label: 'Usage Quotas',
+    description: 'Inspect and reset user AI assistant and study upload quotas.',
+    field: 'canManageQuotas',
+  },
+  view_audit_logs: {
+    key: 'view_audit_logs',
+    label: 'View Audit Logs',
+    description: 'Inspect immutable admin activity and security records.',
+    field: 'canViewAuditLogs',
+  },
+};
 
 export const ADMIN_ROLE_LIST: AdminRole[] = [
   'super_admin',
@@ -127,4 +220,26 @@ export function getAdminPermissions(role: AdminRole | null | undefined): AdminPe
     canManageQuotas: isSuper || isLegacy || role === 'operations_admin',
     canViewAuditLogs: isSuper || isLegacy || role === 'finance_admin' || role === 'monitoring_admin',
   };
+}
+
+export function roleToPermissionKeys(role: AdminRole | null | undefined): AdminPermissionKey[] {
+  const perms = getAdminPermissions(role);
+  return ALL_ADMIN_PERMISSION_KEYS.filter((key) => perms[ADMIN_PERMISSION_META[key].field]);
+}
+
+export function resolveEffectiveAdminPermissions(
+  role: AdminRole | null | undefined,
+  customPermissions?: AdminPermissionKey[] | null
+): AdminPermissions {
+  if (role === 'super_admin') return getAdminPermissions('super_admin');
+  if (!customPermissions || !Array.isArray(customPermissions)) {
+    return getAdminPermissions(role);
+  }
+  const allowed = new Set<AdminPermissionKey>(customPermissions);
+  const out = getAdminPermissions(null);
+  for (const key of ALL_ADMIN_PERMISSION_KEYS) {
+    if (key === 'manage_admins' || key === 'manage_settings') continue;
+    out[ADMIN_PERMISSION_META[key].field] = allowed.has(key);
+  }
+  return out;
 }

@@ -73,7 +73,14 @@ interface DirectorySectionProps {
   onRequestTrialWithTutor?: (tutor: TutorProfile) => void;
   onProposeWithParent: (request: ParentRequest) => void;
   onOpenSafetyChat?: (prefillMessage: string) => void;
-  externalFilter?: { subject?: string; city?: string; nonce: number } | null;
+  externalFilter?: {
+    subject?: string;
+    city?: string;
+    gradeBand?: 'all' | 'kg' | 'g1_4' | 'g5_8' | 'g9_12';
+    mode?: 'all' | 'home' | 'online' | 'both';
+    maxRate?: string;
+    nonce: number;
+  } | null;
 }
 
 type GradeBand = 'all' | 'kg' | 'g1_4' | 'g5_8' | 'g9_12';
@@ -118,6 +125,14 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
 
   useEffect(() => {
     if (!externalFilter) return;
+    setSavedOnly(false);
+    setPlaceFilter('all');
+    setGradeFilter('all');
+    setGradeBand(externalFilter.gradeBand ?? 'all');
+    setModeFilter(externalFilter.mode ?? 'all');
+    setMaxRateFilter(typeof externalFilter.maxRate === 'string' ? externalFilter.maxRate : '');
+    setVillageQuery('');
+
     if (externalFilter.subject) {
       const exactSubj = SUBJECT_OPTIONS.find(
         (s) => s.toLowerCase() === externalFilter.subject!.trim().toLowerCase()
@@ -128,7 +143,10 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
         setSubjectFilter('all');
         setVillageQuery(externalFilter.subject.trim());
       }
+    } else {
+      setSubjectFilter('all');
     }
+
     if (externalFilter.city) {
       const exactCity = ETHIOPIAN_CITIES.find(
         (c) => c.toLowerCase() === externalFilter.city!.trim().toLowerCase()
@@ -139,7 +157,11 @@ export const DirectorySection: React.FC<DirectorySectionProps> = ({
         setCityFilter('all');
         setVillageQuery(externalFilter.city.trim());
       }
+    } else {
+      setCityFilter('all');
     }
+
+    setSortMode('best_match');
   }, [externalFilter]);
   const [savedOnly, setSavedOnly] = useState<boolean>(false);
   const [showMap, setShowMap] = useState<boolean>(false);

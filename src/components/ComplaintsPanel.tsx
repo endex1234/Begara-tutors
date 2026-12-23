@@ -21,6 +21,7 @@ import type {
 import { createNotification, writeAuditLog } from '../utils/agencyActions';
 import { generateSafeId } from '../utils/fileUpload';
 import { getEffectiveAssignmentRef } from '../utils/commission';
+import { sendTelegramAlert } from '../utils/telegramAlert';
 
 interface ComplaintsPanelProps {
   user: User;
@@ -130,6 +131,11 @@ export const ComplaintsPanel: React.FC<ComplaintsPanelProps> = ({
         handledByEmail: '',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
+      });
+      void sendTelegramAlert(user, 'complaint_submitted', {
+        reporterRole,
+        category,
+        subject: subject.trim().slice(0, 100),
       });
       setSubject('');
       setDetails('');

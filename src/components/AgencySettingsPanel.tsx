@@ -1,11 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { AlertCircle, CheckCircle2, Info, Save, Settings2, ShieldCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Info, Save, Send, Settings2, ShieldCheck } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { db } from '../firebase';
 import type { AgencySettings } from '../types';
 import { calculateHomeCommission, DEFAULT_AGENCY_SETTINGS } from '../utils/commission';
 import { writeAuditLog } from '../utils/agencyActions';
+import {
+  getTelegramAlertStatus,
+  sendTelegramTestAlert,
+  type TelegramAlertStatus,
+} from '../utils/telegramAlert';
+import {
+  DEFAULT_FREE_TRIAL_DAYS,
+  DEFAULT_SUBSCRIPTION_AMOUNT_ETB,
+  DEFAULT_SUBSCRIPTION_DURATION_DAYS,
+  DEFAULT_TELEGRAM_HANDLE,
+  DEFAULT_TELEGRAM_URL,
+  isSafeExternalHttpsUrl,
+} from '../utils/platformConfig';
 
 interface AgencySettingsPanelProps {
   user: User;
@@ -29,9 +42,21 @@ export const AgencySettingsPanel: React.FC<AgencySettingsPanelProps> = ({
   const [parentPercent, setParentPercent] = useState(base.parentCommissionPercent);
   const [teacherPercent, setTeacherPercent] = useState(base.teacherCommissionPercent);
   const [referenceHours, setReferenceHours] = useState(base.referenceHours);
+  const [officialTelegramUrl, setOfficialTelegramUrl] = useState(base.officialTelegramUrl || DEFAULT_TELEGRAM_URL);
+  const [officialTelegramHandle, setOfficialTelegramHandle] = useState(base.officialTelegramHandle || DEFAULT_TELEGRAM_HANDLE);
+  const [subscriptionAmountEtb, setSubscriptionAmountEtb] = useState(base.subscriptionAmountEtb ?? DEFAULT_SUBSCRIPTION_AMOUNT_ETB);
+  const [subscriptionDurationDays, setSubscriptionDurationDays] = useState(base.subscriptionDurationDays ?? DEFAULT_SUBSCRIPTION_DURATION_DAYS);
+  const [freeTrialDays, setFreeTrialDays] = useState(base.freeTrialDays ?? DEFAULT_FREE_TRIAL_DAYS);
+  const [subscriptionInstructions, setSubscriptionInstructions] = useState(
+    base.subscriptionInstructions ||
+      'Send the subscription fee via Telebirr to the agency phone number above, take a screenshot of the confirmation receipt, and upload it in your dashboard for manual admin verification.'
+  );
   const [sampleRate, setSampleRate] = useState(200);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [tgStatus, setTgStatus] = useState<TelegramAlertStatus | null>(null);
+  const [tgTesting, setTgTesting] = useState(false);
+  const [tgMsg, setTgMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     const s = settings || DEFAULT_AGENCY_SETTINGS;
@@ -43,7 +68,40 @@ export const AgencySettingsPanel: React.FC<AgencySettingsPanelProps> = ({
     setParentPercent(s.parentCommissionPercent);
     setTeacherPercent(s.teacherCommissionPercent);
     setReferenceHours(s.referenceHours);
+    setOfficialTelegramUrl(s.officialTelegramUrl || DEFAULT_TELEGRAM_URL);
+    setOfficialTelegramHandle(s.officialTelegramHandle || DEFAULT_TELEGRAM_HANDLE);
+    setSubscriptionAmountEtb(s.subscriptionAmountEtb ?? DEFAULT_SUBSCRIPTION_AMOUNT_ETB);
+    setSubscriptionDurationDays(s.subscriptionDurationDays ?? DEFAULT_SUBSCRIPTION_DURATION_DAYS);
+    setFreeTrialDays(s.freeTrialDays ?? DEFAULT_FREE_TRIAL_DAYS);
+    if (s.subscriptionInstructions) setSubscriptionInstructions(s.subscriptionInstructions);
   }, [settings]);
+
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    let active = true;
+    void getTelegramAlertStatus(user).then((res) => {
+      if (active) setTgStatus(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isSuperAdmin, user]);
+
+  const handleTelegramTest = async () => {
+    setTgTesting(true);
+    setTgMsg(null);
+    const result = await sendTelegramTestAlert(user);
+    if (result.ok) {
+      setTgStatus({ configured: true, hasToken: true, hasChatId: true });
+      setTgMsg({ type: 'ok', text: 'Test alert sent! Check your Telegram admin chat/channel.' });
+    } else {
+      if (result.configured === false) {
+        setTgStatus({ configured: false, hasToken: false, hasChatId: false });
+      }
+      setTgMsg({ type: 'err', text: result.error || 'Could not send test alert.' });
+    }
+    setTgTesting(false);
+  };
 
   const preview = calculateHomeCommission({
     agreedHourlyRate: sampleRate,
@@ -62,6 +120,14 @@ export const AgencySettingsPanel: React.FC<AgencySettingsPanelProps> = ({
     setMsg(null);
     setSaving(true);
     try {
+      const safeTgUrl = isSafeExternalHttpsUrl(officialTelegramUrl)
+        ? officialTelegramUrl.trim().slice(0, 240)
+        : DEFAULT_TELEGRAM_URL;
+      const safeTgHandle = (officialTelegramHandle.trim() || DEFAULT_TELEGRAM_HANDLE).slice(0, 80);
+      const safeSubAmt = Math.max(0, Math.min(50000, Number(subscriptionAmountEtb) || 0));
+      const safeSubDays = Math.max(1, Math.min(365, Math.round(Number(subscriptionDurationDays) || 30)));
+      const safeTrialDays = Math.max(0, Math.min(30, Math.round(Number(freeTrialDays) || 3)));
+
       const payload = {
         telebirrAccountName: telebirrAccountName.trim().slice(0, 120),
         telebirrPhone: telebirrPhone.trim().slice(0, 30),
@@ -73,11 +139,34 @@ export const AgencySettingsPanel: React.FC<AgencySettingsPanelProps> = ({
         referenceHours: Math.max(1, Math.min(200, Math.round(Number(referenceHours) || 12))),
         homeOnly: true,
         firstMonthOnly: true,
+        officialTelegramUrl: safeTgUrl,
+        officialTelegramHandle: safeTgHandle,
+        subscriptionAmountEtb: safeSubAmt,
+        subscriptionDurationDays: safeSubDays,
+        freeTrialDays: safeTrialDays,
+        subscriptionInstructions: subscriptionInstructions.trim().slice(0, 800),
+        ...(settings?.telegramAlertsEnabled !== undefined
+          ? { telegramAlertsEnabled: settings.telegramAlertsEnabled }
+          : {}),
+        ...(settings?.telegramNotificationPrefs
+          ? { telegramNotificationPrefs: settings.telegramNotificationPrefs }
+          : {}),
         updatedByUid: user.uid,
         updatedByEmail: (user.email || '').slice(0, 120),
         updatedAt: serverTimestamp(),
       };
-      await setDoc(doc(db, 'agencySettings', 'config'), payload);
+      await Promise.all([
+        setDoc(doc(db, 'agencySettings', 'config'), payload),
+        setDoc(doc(db, 'publicSiteConfig', 'config'), {
+          officialTelegramUrl: safeTgUrl,
+          officialTelegramHandle: safeTgHandle,
+          subscriptionAmountEtb: safeSubAmt,
+          subscriptionDurationDays: safeSubDays,
+          freeTrialDays: safeTrialDays,
+          updatedByUid: user.uid,
+          updatedAt: serverTimestamp(),
+        }),
+      ]);
       await writeAuditLog(db, {
         actorUid: user.uid,
         actorEmail: user.email || '',
@@ -85,10 +174,10 @@ export const AgencySettingsPanel: React.FC<AgencySettingsPanelProps> = ({
         action: 'update_agency_settings',
         targetType: 'agencySettings',
         targetId: 'config',
-        summary: `Updated Telebirr (${payload.telebirrPhone || 'unset'}) & Home Commission policy (${payload.parentCommissionPercent}% parent / ${payload.teacherCommissionPercent}% teacher on ${payload.referenceHours} hrs).`,
+        summary: `Updated Telebirr (${payload.telebirrPhone || 'unset'}), Telegram (${safeTgUrl}), Subscription (${safeSubAmt} ETB / ${safeSubDays}d, ${safeTrialDays}d trial), and Home Commission.`,
       });
       onSaved({ id: 'config', ...payload });
-      setMsg({ type: 'ok', text: 'Agency Telebirr & commission policy saved live.' });
+      setMsg({ type: 'ok', text: 'Agency Telebirr, Telegram link, and subscription settings saved live.' });
     } catch (err) {
       setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Failed to save settings.' });
     } finally {
@@ -293,6 +382,99 @@ export const AgencySettingsPanel: React.FC<AgencySettingsPanelProps> = ({
             </div>
           </div>
 
+          {/* Official Telegram & Online Subscription Settings */}
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Official Telegram Page &amp; Online Tutoring Subscription
+              </h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Public Telegram link updates immediately across the header, footer, and Telegram section. Subscription payments use manual Telebirr verification only.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Official Telegram URL (https://t.me/...)
+                </label>
+                <input
+                  type="url"
+                  maxLength={240}
+                  value={officialTelegramUrl}
+                  onChange={(e) => setOfficialTelegramUrl(e.target.value)}
+                  placeholder="https://t.me/yourchannel"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Telegram Display Name / Handle
+                </label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={officialTelegramHandle}
+                  onChange={(e) => setOfficialTelegramHandle(e.target.value)}
+                  placeholder="Birhan Tutors Official"
+                  className={inputClass}
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Subscription Fee (ETB)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50000}
+                  value={subscriptionAmountEtb}
+                  onChange={(e) => setSubscriptionAmountEtb(Number(e.target.value))}
+                  className={`${inputClass} font-mono-nums`}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Subscription Duration (Days)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={subscriptionDurationDays}
+                  onChange={(e) => setSubscriptionDurationDays(Number(e.target.value))}
+                  className={`${inputClass} font-mono-nums`}
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Free Trial Length (Days)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={30}
+                  value={freeTrialDays}
+                  onChange={(e) => setFreeTrialDays(Number(e.target.value))}
+                  className={`${inputClass} font-mono-nums`}
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Manual Telebirr Subscription Instructions
+              </label>
+              <textarea
+                rows={2}
+                maxLength={800}
+                value={subscriptionInstructions}
+                onChange={(e) => setSubscriptionInstructions(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+          </div>
+
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B1120] p-4 flex items-start gap-2.5 text-[11px] text-slate-600 dark:text-slate-400">
             <Info className="w-4 h-4 text-[#1D4ED8] shrink-0 mt-0.5" />
             <div>
@@ -324,6 +506,75 @@ export const AgencySettingsPanel: React.FC<AgencySettingsPanelProps> = ({
             </button>
           </div>
         </form>
+      )}
+
+      {isSuperAdmin && (
+        <div className="pt-6 border-t border-slate-200 dark:border-slate-800 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h4 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 inline-flex items-center gap-2">
+                <Send className="w-4 h-4 text-[#229ED9]" />
+                Server-Side Telegram Admin Alerts
+              </h4>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
+                Receive instant private alerts in your Telegram admin chat or channel whenever families submit requests, tutors apply, Telebirr receipts are uploaded, matches are proposed, or replacement requests arrive. Fayda IDs, CVs, phone numbers, exact addresses, and receipt images are never sent.
+              </p>
+            </div>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
+                tgStatus?.configured
+                  ? 'bg-emerald-50 dark:bg-emerald-950/45 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300'
+              }`}
+            >
+              {tgStatus?.configured ? 'Configured' : 'Not Configured Yet'}
+            </span>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B1120] p-4 space-y-2 text-xs text-slate-600 dark:text-slate-400">
+            <p className="font-semibold text-slate-800 dark:text-slate-200">
+              How to enable (keys stay strictly on the server):
+            </p>
+            <ol className="list-decimal list-inside space-y-1">
+              <li>Create a bot via <strong>@BotFather</strong> in Telegram and copy its bot token.</li>
+              <li>Send a message to your bot (or add it as admin in your private channel) and copy the numeric chat ID.</li>
+              <li>Add <code className="font-mono text-[11px] text-slate-900 dark:text-slate-100">TELEGRAM_BOT_TOKEN</code> and <code className="font-mono text-[11px] text-slate-900 dark:text-slate-100">TELEGRAM_ADMIN_CHAT_ID</code> in AI Studio Secrets or Netlify Environment Variables.</li>
+            </ol>
+            <div className="pt-1 text-[11px] text-slate-500 dark:text-slate-400">
+              Active triggers: Parent requests · Tutor applications · Same-village matches · Telebirr receipts · Match proposals · Complaints &amp; replacements.
+            </div>
+          </div>
+
+          {tgMsg && (
+            <div
+              className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+                tgMsg.type === 'ok'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                  : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-200'
+              }`}
+            >
+              {tgMsg.type === 'ok' ? <CheckCircle2 className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
+              <span>{tgMsg.text}</span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              {tgStatus
+                ? `Token: ${tgStatus.hasToken ? 'Set' : 'Missing'} · Chat ID: ${tgStatus.hasChatId ? 'Set' : 'Missing'}`
+                : 'Checking server configuration...'}
+            </span>
+            <button
+              type="button"
+              onClick={handleTelegramTest}
+              disabled={tgTesting}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-[#229ED9] text-white hover:bg-[#1b86b8] disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{tgTesting ? 'Sending...' : 'Send Test Alert'}</span>
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

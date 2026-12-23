@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { ArrowLeft, CheckCircle2, ChevronDown, Plus, Upload, AlertCircle, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -9,8 +9,12 @@ import {
   GRADE_LEVELS,
   SUBJECT_OPTIONS,
   VILLAGE_SUGGESTIONS,
+  WEEK_DAYS,
   type GradeLevel,
   type Language,
+  type ParentChildProfile,
+  type ParentHousehold,
+  type TutorProfile,
 } from '../types';
 import {
   cleanupPrivateFileChunks,
@@ -20,11 +24,14 @@ import {
   processDocumentUpload,
   type ProcessedUpload,
 } from '../utils/fileUpload';
+import { sendTelegramAlert } from '../utils/telegramAlert';
+import { matchNewParentAgainstTutors } from '../utils/locationMatch';
 
 interface ParentApplicationFormProps {
   t: TranslationDict;
   lang: Language;
   user: User | null;
+  existingTutors?: TutorProfile[];
   onSignIn: () => void;
   onSuccess: () => void;
   onBack?: () => void;
@@ -35,6 +42,7 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
   t,
   lang,
   user,
+  existingTutors = [],
   onSignIn,
   onSuccess,
   onBack,
@@ -58,6 +66,10 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
   const [budgetMin, setBudgetMin] = useState(150);
   const [budgetMax, setBudgetMax] = useState(350);
   const [scheduleNote, setScheduleNote] = useState('');
+  const [preferredDays, setPreferredDays] = useState<string[]>(['Mon', 'Wed', 'Fri']);
+  const [preferredTimeSlot, setPreferredTimeSlot] = useState('Afternoon (2:00 PM – 6:00 PM)');
+  const [childProfileId, setChildProfileId] = useState('');
+  const [savedChildren, setSavedChildren] = useState<ParentChildProfile[]>([]);
   const [notes, setNotes] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState(user?.email || '');
@@ -68,6 +80,28 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submittedId, setSubmittedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user) {
+      setSavedChildren([]);
+      return;
+    }
+    let cancelled = false;
+    getDoc(doc(db, 'parentHouseholds', user.uid))
+      .then((snap) => {
+        if (!cancelled && snap.exists()) {
+          const data = snap.data() as ParentHousehold;
+          const active = Array.isArray(data.children) ? data.children.filter((c) => !c.archived) : [];
+          setSavedChildren(active);
+          if (data.defaultCity && !village) setCity(data.defaultCity);
+          if (data.defaultVillage && !village) setVillage(data.defaultVillage);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   useEffect(() => {
     try {
@@ -240,6 +274,9 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
         budgetMin: Math.max(50, Math.min(10000, Number(budgetMin) || 150)),
         budgetMax: Math.max(Number(budgetMin) || 150, Math.min(20000, Number(budgetMax) || 350)),
         scheduleNote: scheduleNote.trim().slice(0, 240),
+        preferredDays: preferredDays.slice(0, 7),
+        preferredTimeSlot: preferredTimeSlot.slice(0, 60),
+        ...(childProfileId ? { childProfileId: childProfileId.slice(0, 80) } : {}),
         notes: (notes.trim() || 'Looking for a verified home tutor.').slice(0, 600),
         preferredLanguage: lang,
         hasNationalId: true,
@@ -269,6 +306,42 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
       });
 
       await batch.commit();
+      const resolvedCityAlert = city === 'Other' ? customCity.trim() || 'Other' : city;
+      void sendTelegramAlert(
+        user,
+        'parent_request',
+        {
+          gradeLevel,
+          subjects: finalSubjects.slice(0, 6).join(', '),
+          city: resolvedCityAlert,
+          subCity: subCity.trim(),
+          tutoringMethod,
+          budgetMin,
+          budgetMax,
+        },
+        { dedupeKey: `parent_req_${reqId}` }
+      );
+      const villageHit = matchNewParentAgainstTutors(
+        {
+          ownerId: user.uid,
+          city: resolvedCityAlert,
+          village: village.trim(),
+          subCity: subCity.trim(),
+          subjects: finalSubjects,
+          gradeLevel,
+        },
+        existingTutors
+      );
+      if (villageHit.count > 0) {
+        void sendTelegramAlert(user, 'same_location_match', {
+          trigger: 'New Parent Request',
+          city: resolvedCityAlert,
+          village: villageHit.matchedLocation,
+          matchCount: villageHit.count,
+          sharedSubjects: villageHit.sharedSubjects.join(', '),
+          gradeLevel,
+        });
+      }
       setSubmittedId(reqId);
       setStudentName('');
       setVillage('');
@@ -726,19 +799,101 @@ export const ParentApplicationForm: React.FC<ParentApplicationFormProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <div className="space-y-4">
+              {savedChildren.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Quick-fill from your registered children
+                  </label>
+                  <select
+                    value={childProfileId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setChildProfileId(id);
+                      const chosen = savedChildren.find((c) => c.id === id);
+                      if (chosen) {
+                        setStudentName(chosen.nickname);
+                        setGradeLevel(chosen.gradeLevel);
+                        setIsBabyOrToddler(
+                          chosen.gradeLevel.toLowerCase().includes('baby') ||
+                            chosen.gradeLevel.toLowerCase().includes('toddler')
+                        );
+                        if (chosen.subjects.length > 0) setSubjects(chosen.subjects.slice(0, 8));
+                        if (chosen.learningFocus) setNotes(chosen.learningFocus);
+                      }
+                    }}
+                    className={inputClass}
+                  >
+                    <option value="">— Select a saved child (optional) —</option>
+                    {savedChildren.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.nickname} ({formatGradeLabel(c.gradeLevel, lang)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  {t.scheduleLabel}
+                  Preferred Tutoring Days
                 </label>
-                <input
-                  type="text"
-                  maxLength={240}
-                  value={scheduleNote}
-                  onChange={(e) => setScheduleNote(e.target.value)}
-                  placeholder="e.g., Mon, Wed, Fri · 4:00 PM – 5:30 PM"
-                  className={inputClass}
-                />
+                <div className="flex flex-wrap gap-1.5">
+                  {WEEK_DAYS.map((day) => {
+                    const selected = preferredDays.includes(day);
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        onClick={() =>
+                          setPreferredDays((prev) =>
+                            prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
+                          )
+                        }
+                        className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
+                          selected
+                            ? 'bg-[#142C4F] text-[#F2B93B] border-[#142C4F]'
+                            : 'bg-white dark:bg-[#0B1120] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {day}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Preferred Time Slot
+                  </label>
+                  <select
+                    value={preferredTimeSlot}
+                    onChange={(e) => setPreferredTimeSlot(e.target.value)}
+                    className={inputClass}
+                  >
+                    <option value="Morning (8:00 AM – 12:00 PM)">Morning (8:00 AM – 12:00 PM)</option>
+                    <option value="Afternoon (2:00 PM – 6:00 PM)">Afternoon (2:00 PM – 6:00 PM)</option>
+                    <option value="Evening (6:00 PM – 8:30 PM)">Evening (6:00 PM – 8:30 PM)</option>
+                    <option value="Weekends Flexible">Weekends Flexible</option>
+                    <option value="Flexible Schedule">Flexible Schedule</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                    {t.scheduleLabel}
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={240}
+                    value={scheduleNote}
+                    onChange={(e) => setScheduleNote(e.target.value)}
+                    placeholder="e.g., 4:00 PM – 5:30 PM after school"
+                    className={inputClass}
+                  />
+                </div>
               </div>
 
               <div>

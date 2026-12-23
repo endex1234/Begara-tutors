@@ -11,6 +11,7 @@ import {
   SUBJECT_OPTIONS,
   VILLAGE_SUGGESTIONS,
   type Language,
+  type ParentRequest,
   type TutoringMode,
 } from '../types';
 import {
@@ -24,13 +25,17 @@ import {
   type ProcessedUpload,
   type ProfilePhotoUpload,
 } from '../utils/fileUpload';
+import { sendTelegramAlert } from '../utils/telegramAlert';
+import { matchNewTutorAgainstParents } from '../utils/locationMatch';
 import { isSafeHttpsUrl } from '../utils/tutorMatcher';
 import { TutorAvailabilityGrid } from './TutorAvailabilityGrid';
+import { TeacherEntranceExam } from './TeacherEntranceExam';
 
 interface TutorApplicationFormProps {
   t: TranslationDict;
   lang: Language;
   user: User | null;
+  existingParents?: ParentRequest[];
   onSignIn: () => void;
   onSuccess: () => void;
   onBack?: () => void;
@@ -41,6 +46,7 @@ export const TutorApplicationForm: React.FC<TutorApplicationFormProps> = ({
   t,
   lang,
   user,
+  existingParents = [],
   onSignIn,
   onSuccess,
   onBack,
@@ -65,6 +71,13 @@ export const TutorApplicationForm: React.FC<TutorApplicationFormProps> = ({
   const [customCity, setCustomCity] = useState('');
   const [hourlyRateMin, setHourlyRateMin] = useState(150);
   const [hourlyRateMax, setHourlyRateMax] = useState(400);
+  const [showEntranceExam, setShowEntranceExam] = useState(false);
+  const [submittedMeta, setSubmittedMeta] = useState<{
+    tutorId: string;
+    teacherName: string;
+    subject: string;
+    location: string;
+  } | null>(null);
 
   const [placesMenuOpen, setPlacesMenuOpen] = useState(false);
   const placesDropdownRef = useRef<HTMLDivElement | null>(null);
@@ -350,7 +363,40 @@ export const TutorApplicationForm: React.FC<TutorApplicationFormProps> = ({
       });
 
       await batch.commit();
+      const resolvedCityAlert = city === 'Other' ? customCity.trim() || 'Other' : city;
+      void sendTelegramAlert(user, 'tutor_application', {
+        subjects: subjects.slice(0, 6).join(', '),
+        city: resolvedCityAlert,
+        tutoringMode,
+        experienceYears,
+        gradesCount: gradesTaught.length,
+      });
+      const villageHit = matchNewTutorAgainstParents(
+        {
+          ownerId: user.uid,
+          city: resolvedCityAlert,
+          villagesCovered: finalVillages,
+          subjects: finalSubjects,
+        },
+        existingParents
+      );
+      if (villageHit.count > 0) {
+        void sendTelegramAlert(user, 'same_location_match', {
+          trigger: 'New Tutor Application',
+          city: resolvedCityAlert,
+          village: villageHit.matchedLocation,
+          matchCount: villageHit.count,
+          sharedSubjects: villageHit.sharedSubjects.join(', '),
+          gradeLevel: villageHit.sampleGrade,
+        });
+      }
       setSubmittedId(tutorId);
+      setSubmittedMeta({
+        tutorId,
+        teacherName: fullName.trim() || user.displayName || 'Teacher Applicant',
+        subject: finalSubjects.slice(0, 4).join(', ') || 'General',
+        location: `${resolvedCityAlert}${finalVillages.length ? ` — ${finalVillages[0]}` : ''}`,
+      });
       setBio('');
       setCustomVillage('');
       setCustomSubject('');
@@ -425,14 +471,37 @@ export const TutorApplicationForm: React.FC<TutorApplicationFormProps> = ({
         )}
 
         {submittedId && (
-          <div className="mb-6 p-4 sm:p-5 bg-blue-50/80 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/80 rounded-2xl flex items-start gap-3 text-sm text-blue-900 dark:text-blue-200">
-            <CheckCircle2 className="w-5 h-5 text-[#1D4ED8] dark:text-blue-400 shrink-0 mt-0.5" />
-            <div>
-              <p className="font-semibold">Tutor application, CV, and National ID submitted.</p>
-              <p className="text-xs text-blue-800 dark:text-blue-300 mt-1">
-                Profile ID: <span className="font-mono-nums">{submittedId}</span>. Once Endalamaw Yemataw verifies your National ID and CV, your profile will appear in the directory.
-              </p>
+          <div className="mb-6 space-y-4">
+            <div className="p-4 sm:p-5 bg-blue-50/80 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/80 rounded-2xl flex flex-wrap items-start justify-between gap-4 text-sm text-blue-900 dark:text-blue-200">
+              <div className="flex items-start gap-3">
+                <CheckCircle2 className="w-5 h-5 text-[#1D4ED8] dark:text-blue-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">Step 1 Complete: Tutor application, CV, and National ID submitted.</p>
+                  <p className="text-xs text-blue-800 dark:text-blue-300 mt-1">
+                    Profile ID: <span className="font-mono-nums font-semibold">{submittedId}</span>. Next, complete your <strong>English Proficiency Entrance Examination</strong> (30 questions, 100 marks) so the administrator can review your full application.
+                  </p>
+                </div>
+              </div>
+              {user && !showEntranceExam && (
+                <button
+                  type="button"
+                  onClick={() => setShowEntranceExam(true)}
+                  className="px-4 py-2.5 text-xs font-bold text-white bg-[#1D4ED8] hover:bg-[#1E40AF] rounded-xl shadow-sm transition-colors whitespace-nowrap"
+                >
+                  Step 2: Start Entrance Exam
+                </button>
+              )}
             </div>
+            {user && showEntranceExam && submittedMeta && (
+              <TeacherEntranceExam
+                user={user}
+                tutorId={submittedMeta.tutorId}
+                teacherName={submittedMeta.teacherName}
+                subject={submittedMeta.subject}
+                location={submittedMeta.location}
+                onClose={() => setShowEntranceExam(false)}
+              />
+            )}
           </div>
         )}
 

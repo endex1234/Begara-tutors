@@ -21,8 +21,14 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ETHIOPIAN_CITIES, SUBJECT_OPTIONS, type Language, type TutorReview } from '../types';
+import { ETHIOPIAN_CITIES, SUBJECT_OPTIONS, type AgencySettings, type Language, type TutorReview } from '../types';
 import { NationalExamLinks } from './NationalExamLinks';
+import { TelegramIcon } from './TelegramIcon';
+import {
+  buildSocialShareUrls,
+  resolveAgencyTelegramHandle,
+  resolveAgencyTelegramUrl,
+} from '../utils/platformConfig';
 
 interface HomeSectionsProps {
   lang: Language;
@@ -1303,6 +1309,84 @@ export const HomeContactSection: React.FC<HomeSectionsProps> = ({
             >
               {c.startTutorBtn}
             </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};
+
+export const HomeTelegramSection: React.FC<{
+  lang: Language;
+  agencySettings?: Partial<AgencySettings> | null;
+}> = ({ lang, agencySettings }) => {
+  const isAm = lang === 'am';
+  const [copied, setCopied] = useState(false);
+  const telegramUrl = resolveAgencyTelegramUrl(agencySettings);
+  const telegramHandle = resolveAgencyTelegramHandle(agencySettings);
+  const shareUrls = buildSocialShareUrls(
+    telegramUrl,
+    'Join the official Birhan Tutors Telegram channel for free Grades 1–12 Ethiopian study resources, exam tips, and tutoring updates!'
+  );
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(telegramUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <section
+      id="official-telegram"
+      className="py-12 bg-sky-50/70 dark:bg-sky-950/20 border-t border-sky-100 dark:border-sky-900/40"
+    >
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="rounded-2xl border border-sky-200 dark:border-sky-900/60 bg-white dark:bg-[#111827] p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="flex items-start gap-4 max-w-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-[#229ED9] text-white flex items-center justify-center shrink-0">
+              <TelegramIcon className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+                {isAm ? 'የብርሃን ቱተርስ ኦፊሴላዊ ቴሌግራም ገጽ' : 'Official Birhan Tutors Telegram Page'}
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                {isAm
+                  ? 'ከ1ኛ እስከ 12ኛ ክፍል ነፃ የጥናት ግብዓቶችን፣ የብሔራዊ ፈተና ማስታወሻዎችን እና የአዳዲስ ቱተሮች ዝመናዎችን በቴሌግራም ያግኙ።'
+                  : `Follow ${telegramHandle} for free Grades 1–12 textbooks, national exam preparation guides, new verified tutor announcements, and daily learning tips across Ethiopia.`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <a
+              href={telegramUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#229ED9] hover:bg-[#1b86b8] text-white text-sm font-semibold transition-colors whitespace-nowrap"
+            >
+              <TelegramIcon className="w-4 h-4" />
+              <span>{isAm ? 'ቴሌግራምን ይቀላቀሉ' : 'Join Official Telegram'}</span>
+            </a>
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-200 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <span>{copied ? (isAm ? 'ተቀድቷል!' : 'Copied!') : (isAm ? 'ሊንክ ቅዳ' : 'Copy Link')}</span>
+            </button>
+            <a
+              href={shareUrls.telegram}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/50 text-sky-800 dark:text-sky-200 text-sm font-medium hover:bg-sky-100 dark:hover:bg-sky-900/50 transition-colors"
+            >
+              <span>{isAm ? 'አጋራ' : 'Share'}</span>
+            </a>
           </div>
         </div>
       </div>
